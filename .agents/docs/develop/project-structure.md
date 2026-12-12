@@ -1,0 +1,85 @@
+# Project structure
+
+## Top level
+
+```
+AGENTS.md                 instructions for AI agents, in Korean
+README.md                 what the app is, how to install and run it
+package.json              npm workspace root, shared dev dependencies, scripts
+biome.json                lint, format, and import boundary rules
+tsconfig.base.json        compiler options shared by every package
+Dockerfile
+.agents/docs/develop/     this guide
+.agents/docs/adr/         ADRs, a git submodule
+.github/workflows/        CI and release
+packages/core/            @duo-seen/core
+apps/server/              duo-seen (published)
+apps/web/                 @duo-seen/web
+```
+
+## `packages/core/src`
+
+One file per concept. No subfolders until a concept needs more than three files.
+
+| File | Contents |
+| --- | --- |
+| `model.ts` | `Workbook`, `Sheet`, `Column`, `Row`, `CellValue`, `Actor`, id types. |
+| `ops.ts` | `Op`, `OpInput`, `Change`, and their zod schemas. |
+| `apply.ts` | `applyChange`, `replay`. |
+| `prepare.ts` | `prepare`: `OpInput[]` to `Op[]`. |
+| `diff.ts` | `diff`: the operations that turn one workbook into another. Used by restore. |
+| `column-types.ts` | The registry: one entry per column type with `parse` and `format`. |
+| `csv.ts` | `toCsv`, `sheetToCsv`. |
+| `body.ts` | The body catalog, `validateBody`, `describeBodyCatalog`. |
+| `summary.ts` | `summarizeChange`: a change as short text, given message templates. |
+| `access.ts` | `Role`, `Action`, `can`. |
+| `errors.ts` | `DomainError` and its codes. |
+| `index.ts` | The public API of the package. |
+
+## `apps/server/src`
+
+Folders follow the layers of a request.
+
+| Folder | Contents | May import |
+| --- | --- | --- |
+| `cli.ts`, `config.ts` | Parse flags and environment into `Config`, start the server. | everything below |
+| `http/` | The Hono app, routes, the auth and origin checks, SSE. | `service/`, core |
+| `mcp/` | The MCP handler, one file per group of tools, text formatting for results. | `service/`, core |
+| `service/` | `WorkbookService`: the functions that routes and tools call. Role checks. | `store/`, `export/`, core |
+| `store/` | `WorkbookStore`: state in memory, the write queue, subscribers. | `storage/`, core |
+| `storage/` | File system code: the log, the snapshot, the lock, the workbook list. | core |
+| `export/` | XLSX and CSV export. | core |
+
+A folder imports only from the folders named in its row. `mcp/` is the only folder that imports the MCP SDK. `storage/` is the only folder that imports `node:fs`.
+
+## `apps/web/src`
+
+Folders follow features.
+
+| Folder | Contents |
+| --- | --- |
+| `app/` | The entry point, the router, the page shells. |
+| `features/workbook-list/` | The list of workbooks, create and delete. |
+| `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. |
+| `features/grid/` | The table, one renderer and one editor per column type, the column menu. |
+| `features/row-detail/` | The row panel and the body renderer. |
+| `features/timeline/` | The timeline panel, description editing, restore. |
+| `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. |
+
+- A feature imports from `shared/` and from `@duo-seen/core`. A feature imports another feature only through that feature's `index.ts`.
+- `shared/` imports no feature.
+- Every user-visible string lives in `shared/messages.ts`, in English and in Korean.
+
+## Where new code goes
+
+| You are adding | Put it in |
+| --- | --- |
+| A column type | One entry in `packages/core/src/column-types.ts`, one renderer and one editor in `apps/web/src/features/grid/`. |
+| An operation kind | `ops.ts`, `apply.ts`, `prepare.ts`, `diff.ts`, `summary.ts`, the fixture log, and `data-format.md`. |
+| A body component | The catalog in `packages/core/src/body.ts` and the component in `apps/web/src/features/row-detail/`. |
+| An HTTP route | `apps/server/src/http/`, a function in `service/`, and `http-api.md`. |
+| An MCP tool | `apps/server/src/mcp/`, the same service function as the HTTP route, and `mcp-tools.md`. |
+
+## Tests and fixtures
+
+A test file sits next to the file that it tests and ends in `.test.ts` or `.test.tsx`. Fixture files live in a `fixtures/` folder beside the tests that use them.

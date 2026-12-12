@@ -1,0 +1,68 @@
+# HTTP API
+
+This is the reference for the routes that the web client uses. The server serves them under `/api`. MCP is at `/mcp` and is described in `mcp-tools.md`. Every other path returns the web client.
+
+## Rules for every request
+
+- `Host` and `Origin` must name the address that the server listens on, or an origin listed in `DUO_SEEN_ALLOWED_ORIGINS`. Otherwise the server answers 403.
+- A request with a body must have `Content-Type: application/json`. Otherwise the server answers 415.
+- When the server requires the token, a request without it gets 401. The token comes from `Authorization: Bearer <token>`, the cookie `duo_seen_token`, or the query parameter `token`. A page request with a valid `token` parameter sets the cookie.
+- An error has the body `{ "error": { "code", "message" } }`.
+
+| `code` | Status |
+| --- | --- |
+| `invalid_input` | 400 |
+| `unauthorized` | 401 |
+| `forbidden` | 403 |
+| `not_found` | 404 |
+| `conflict` | 409 |
+
+## Routes
+
+| Method and path | Body | Returns |
+| --- | --- | --- |
+| `GET /api/workbooks` | | `WorkbookSummary[]`: `id`, `title`, `rev`, `updatedAt`, and per sheet `id`, `name`, `rows`. |
+| `POST /api/workbooks` | `{ title }` | The new `Workbook`. It has one sheet with one text column. |
+| `GET /api/workbooks/:id` | | The full `Workbook`, bodies included. |
+| `DELETE /api/workbooks/:id` | | 204. The folder moves to `trash/`. |
+| `POST /api/workbooks/:id/changes` | `{ inputs: OpInput[], reason?: string }` | The `Change` that was written. |
+| `GET /api/workbooks/:id/changes?before=<rev>&limit=<n>` | | `Change[]`, newest first, with `rev` below `before`. `limit` defaults to 50 and is at most 200. |
+| `POST /api/workbooks/:id/restore` | `{ rev }` | The `Change` that restored revision `rev`. 409 when nothing differs. |
+| `GET /api/workbooks/:id/events?since=<rev>` | | A Server-Sent Events stream. |
+| `GET /api/workbooks/:id/export.xlsx` | | The workbook as XLSX, one worksheet per sheet. No bodies. |
+| `GET /api/workbooks/:id/sheets/:sheetId/export.csv` | | One sheet as CSV, without the `_id` column. No bodies. |
+| `GET /api/session` | | `{ actor, role, version }` for the caller. |
+
+## `OpInput`
+
+`OpInput` is what a client sends. `prepare` turns it into the operations in `data-format.md`. A client never sends ids for new items, `prev`, or `names`.
+
+| `op` | Fields |
+| --- | --- |
+| `workbook.update` | `title?`, `info?` |
+| `sheet.add` | `name`, `after?` |
+| `sheet.update` | `sheetId`, `name` |
+| `sheet.delete` | `sheetId` |
+| `column.add` | `sheetId`, `name`, `type`, `options?: string[]`, `after?` |
+| `column.update` | `sheetId`, `columnId`, `name?`, `type?`, `options?: { id?, name }[]` |
+| `column.delete` | `sheetId`, `columnId` |
+| `row.add` | `sheetId`, `cells?`, `body?`, `after?` |
+| `row.update` | `sheetId`, `rowId`, `cells` |
+| `row.delete` | `sheetId`, `rowId` |
+| `body.set` | `sheetId`, `rowId`, `body` |
+| `change.annotate` | `rev`, `reason` |
+
+- `after` is an id, `null` for the first position, or absent for the last position.
+- `cells` maps a column id to a cell input. `null` clears the cell.
+- A cell input is the value in state or text that the column type can parse. A `select` cell takes an option name. A `multi_select` cell takes an array of option names. A name that the column does not have yet becomes a new option.
+- `column.update` with `options` gives the full list. An entry with an `id` keeps or renames that option. An entry without an `id` is new. An option that is missing from the list is removed, and `prepare` clears it from every cell.
+- `column.update` with `type` converts each cell through its text form. A cell that the new type cannot parse becomes empty.
+- `change.annotate` is allowed only for a change whose actor is a `user`.
+
+## The event stream
+
+Each event has the name `change`, the `rev` as its id, and the `Change` as JSON data.
+
+- The stream first sends every change after `since`, then each new change.
+- The server sends a comment line every 25 seconds to keep the connection open.
+- A client applies a change only when its `rev` is the client's `rev` plus one. It ignores a lower `rev`. On a higher `rev` it loads the workbook again.
