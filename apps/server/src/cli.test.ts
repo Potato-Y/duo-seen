@@ -173,7 +173,8 @@ describe("HTTP and MCP", () => {
 		expect(textOf(written)).toBe("rev 2\nadded: r1");
 
 		let text = "";
-		while (!text.includes("\n\n")) {
+		// The stream opens with a comment. Read on until the change event is complete.
+		while (!/event: change\n[\s\S]*\n\n/.test(text)) {
 			const chunk = await reader.read();
 			if (chunk.done) break;
 			text += new TextDecoder().decode(chunk.value);
@@ -349,6 +350,18 @@ describe("timeline rules", () => {
 });
 
 describe("responses", () => {
+	it("open the event stream at once, before any change is written", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const opened = fetch(`${server.base}/api/workbooks/${id}/events?since=1`);
+		const timeout = new Promise<"timeout">((resolve) => setTimeout(resolve, 2000, "timeout"));
+		const response = await Promise.race([opened, timeout]);
+		if (response === "timeout") throw new Error("The event stream sent no headers in 2 seconds.");
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toContain("text/event-stream");
+		await response.body?.cancel();
+	});
+
 	it("carry a content security policy that allows scripts from this server only", async () => {
 		const server = await start();
 		const response = await api(server, "/api/session");

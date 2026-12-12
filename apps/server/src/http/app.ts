@@ -152,6 +152,9 @@ export function createApp(options: AppOptions): Hono {
 			wake();
 		});
 		return streamSSE(c, async (stream) => {
+			// A first comment sends the response headers now. Without it the browser's EventSource
+			// does not open until the first change arrives.
+			await stream.write(": connected\n\n");
 			let open = true;
 			stream.onAbort(() => {
 				open = false;

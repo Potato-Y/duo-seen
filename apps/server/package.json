@@ -18,16 +18,14 @@
 		"build": "tsdown && node scripts/copy-web.mjs",
 		"typecheck": "tsc --noEmit"
 	},
-	"dependencies": {
+	"devDependencies": {
 		"@hono/node-server": "^2.1.11",
+		"@modelcontextprotocol/client": "2.5.0",
 		"@modelcontextprotocol/node": "2.1.2",
 		"@modelcontextprotocol/server": "2.5.0",
 		"hono": "^4.13.26",
+		"tsdown": "0.23.10",
 		"write-excel-file": "4.1.13",
 		"zod": "^4.6.7"
-	},
-	"devDependencies": {
-		"@modelcontextprotocol/client": "2.5.0",
-		"tsdown": "0.23.10"
 	}
 }
