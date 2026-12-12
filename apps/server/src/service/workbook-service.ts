@@ -1,0 +1,212 @@
+import { randomBytes } from "node:crypto";
+import {
+	type Action,
+	type Actor,
+	type Change,
+	can,
+	DomainError,
+	emptyWorkbook,
+	findSheet,
+	invalid,
+	MAX_REASON_LENGTH,
+	notFound,
+	type OpInput,
+	prepare,
+	prepareCreate,
+	prepareRestore,
+	type Role,
+	replay,
+	type SheetId,
+	sheetToCsv,
+	type Workbook,
+	type WorkbookId,
+	workbookIdFrom,
+} from "@duo-seen/core";
+import { workbookToXlsx } from "../export/xlsx.ts";
+import type { ChangeListener, WorkbookStore } from "../store/workbook-store.ts";
+
+// The functions that HTTP routes and MCP tools both call. Every rule about who may write what
+// lives here, so both paths obey it (ADR 0005, ADR 0011).
+
+export type Caller = { readonly actor: Actor; readonly role: Role };
+
+export type WorkbookSummary = {
+	readonly id: WorkbookId;
+	readonly title: string;
+	readonly rev: number;
+	readonly updatedAt: string;
+	readonly sheets: readonly { id: SheetId; name: string; rows: number }[];
+};
+
+export type ChangeQuery = {
+	/** Only changes with a `rev` above this. */
+	readonly since?: number;
+	/** Only changes with a `rev` below this. */
+	readonly before?: number;
+	readonly limit: number;
+	/** Which end of the range to keep when it holds more than `limit` changes. */
+	readonly from: "newest" | "oldest";
+};
+
+export const DEFAULT_SHEET: OpInput = {
+	op: "sheet.add",
+	name: "Sheet 1",
+	columns: [{ name: "Name", type: "text" }],
+};
+
+const SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+function randomSuffix(): string {
+	return Array.from(randomBytes(4), (byte) => SUFFIX_ALPHABET[byte % 36]).join("");
+}
+
+function assertCan(caller: Caller, action: Action): void {
+	if (!can(caller.role, action)) {
+		throw new DomainError("forbidden", `The role "${caller.role}" may not ${action} workbooks.`);
+	}
+}
+
+/** A reason is required from an agent and optional from a person (ADR 0006). */
+function reasonOf(caller: Caller, reason: string | null | undefined): string | null {
+	const text = reason?.trim() ?? "";
+	if (text.length > MAX_REASON_LENGTH) {
+		throw invalid(`The reason is longer than ${MAX_REASON_LENGTH} characters.`);
+	}
+	if (text === "" && caller.actor.kind === "agent") {
+		throw invalid("A write by an agent needs a reason: say why you make this change.");
+	}
+	return text === "" ? null : text;
+}
+
+function summarize(state: Workbook): WorkbookSummary {
+	const sheets = state.sheets.map((sheet) => ({
+		id: sheet.id,
+		name: sheet.name,
+		rows: sheet.rows.length,
+	}));
+	return { id: state.id, title: state.title, rev: state.rev, updatedAt: state.updatedAt, sheets };
+}
+
+export function createWorkbookService(store: WorkbookStore) {
+	async function getWorkbook(caller: Caller, id: WorkbookId): Promise<Workbook> {
+		assertCan(caller, "read");
+		return (await store.get(id)).state;
+	}
+
+	return {
+		getWorkbook,
+
+		async listWorkbooks(caller: Caller): Promise<WorkbookSummary[]> {
+			assertCan(caller, "read");
+			const states = await store.list();
+			return states.map(summarize).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		},
+
+		/** Creates a workbook. Without `inputs` it gets one sheet with one text column. */
+		async createWorkbook(
+			caller: Caller,
+			request: { title: string; inputs?: readonly OpInput[]; reason?: string | null },
+		): Promise<Workbook> {
+			assertCan(caller, "manage");
+			const reason = reasonOf(caller, request.reason);
+			const id = workbookIdFrom(request.title, randomSuffix());
+			const inputs = request.inputs ?? [DEFAULT_SHEET];
+			return store.create(id, (ts) => ({
+				...prepareCreate(emptyWorkbook(id, request.title, ts), inputs),
+				actor: caller.actor,
+				reason,
+			}));
+		},
+
+		async deleteWorkbook(caller: Caller, id: WorkbookId): Promise<void> {
+			assertCan(caller, "manage");
+			await store.delete(id);
+		},
+
+		/** Writes the inputs as one change. Returns `null` when they change nothing. */
+		async write(
+			caller: Caller,
+			id: WorkbookId,
+			inputs: readonly OpInput[],
+			reason?: string | null,
+		): Promise<Change | null> {
+			assertCan(caller, "write");
+			const text = reasonOf(caller, reason);
+			const annotations = inputs.flatMap((input) =>
+				input.op === "change.annotate" ? [input] : [],
+			);
+			if (annotations.length > 0 && caller.actor.kind !== "user") {
+				throw new DomainError("forbidden", "Only a person can edit the description of a change.");
+			}
+			return store.write(id, ({ state, changes }) => {
+				for (const { rev } of annotations) {
+					const target = changes[rev - 1];
+					if (target !== undefined && target.actor.kind !== "user") {
+						throw new DomainError(
+							"forbidden",
+							`Revision ${rev} was written by ${target.actor.kind} "${target.actor.name}". Only a person's own changes can get a new description.`,
+						);
+					}
+				}
+				return { ...prepare(state, inputs), actor: caller.actor, reason: text };
+			});
+		},
+
+		async getChanges(caller: Caller, id: WorkbookId, query: ChangeQuery): Promise<Change[]> {
+			assertCan(caller, "read");
+			const { changes } = await store.get(id);
+			const since = query.since ?? 0;
+			const before = query.before ?? Number.POSITIVE_INFINITY;
+			const range = changes.filter((change) => change.rev > since && change.rev < before);
+			const kept =
+				query.from === "newest" ? range.slice(-query.limit) : range.slice(0, query.limit);
+			return query.from === "newest" ? kept.reverse() : kept;
+		},
+
+		/** Writes one change that brings the workbook back to the content of revision `rev` (ADR 0006). */
+		async restore(caller: Caller, id: WorkbookId, rev: number): Promise<Change> {
+			assertCan(caller, "write");
+			const change = await store.write(id, ({ state, changes }) => {
+				if (rev < 1 || rev > state.rev) {
+					throw notFound(`Unknown revision ${rev}. The workbook is at revision ${state.rev}.`);
+				}
+				const draft = prepareRestore(state, replay(id, changes, rev));
+				if (draft.ops.length === 0) {
+					throw new DomainError("conflict", `Revision ${rev} has the same content as now.`);
+				}
+				return { ...draft, actor: caller.actor, reason: null, restore: rev };
+			});
+			if (change === null) throw new Error("A restore with operations wrote no change.");
+			return change;
+		},
+
+		async subscribe(
+			caller: Caller,
+			id: WorkbookId,
+			since: number | undefined,
+			listener: ChangeListener,
+		): Promise<() => void> {
+			assertCan(caller, "read");
+			return store.subscribe(id, since, listener);
+		},
+
+		async exportXlsx(caller: Caller, id: WorkbookId): Promise<{ title: string; data: Buffer }> {
+			const state = await getWorkbook(caller, id);
+			return { title: state.title, data: await workbookToXlsx(state) };
+		},
+
+		async exportCsv(
+			caller: Caller,
+			id: WorkbookId,
+			sheetId: SheetId,
+		): Promise<{ title: string; csv: string }> {
+			const state = await getWorkbook(caller, id);
+			const sheet = findSheet(state, sheetId);
+			if (sheet === undefined) throw notFound(`Unknown sheet "${sheetId}".`);
+			const csv = sheetToCsv(sheet, { rowIds: false, guardFormulas: true });
+			return { title: `${state.title} - ${sheet.name}`, csv };
+		},
+	};
+}
+
+export type WorkbookService = ReturnType<typeof createWorkbookService>;

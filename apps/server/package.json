@@ -14,7 +14,7 @@
 		"node": ">=24"
 	},
 	"scripts": {
-		"dev": "node --watch src/cli.ts --data-dir ../../.data",
+		"dev": "node --env-file=.env.development --watch src/cli.ts --data-dir ../../.data",
 		"build": "tsdown && node scripts/copy-web.mjs",
 		"typecheck": "tsc --noEmit"
 	},

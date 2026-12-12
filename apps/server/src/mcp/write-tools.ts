@@ -1,0 +1,304 @@
+import { COLUMN_TYPES, type OpInput, type Sheet, type Workbook } from "@duo-seen/core";
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
+import { type Caller, DEFAULT_SHEET, type WorkbookService } from "../service/workbook-service.ts";
+import {
+	cellsOf,
+	columnOf,
+	idRanges,
+	rowIdOf,
+	sheetOf,
+	textResult,
+	workbookIdOf,
+	writeResult,
+} from "./format.ts";
+
+const Reason = z
+	.string()
+	.trim()
+	.min(1, "A reason is required: say why you make this change.")
+	.describe("Why you make this change. The person sees it in the timeline.");
+const ColumnType = z.enum(COLUMN_TYPES);
+const NewColumn = z.object({
+	name: z.string(),
+	type: ColumnType,
+	options: z.array(z.string()).optional(),
+});
+const CellValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]);
+const Body = z.record(z.string(), z.unknown()).describe("A body spec. See describe_body_format.");
+
+const Action = z.discriminatedUnion("action", [
+	z.object({ action: z.literal("set_title"), title: z.string() }),
+	z.object({ action: z.literal("set_info"), info: z.string() }),
+	z.object({
+		action: z.literal("add_sheet"),
+		name: z.string(),
+		columns: z.array(NewColumn).optional(),
+	}),
+	z.object({ action: z.literal("rename_sheet"), sheet: z.string(), name: z.string() }),
+	z.object({ action: z.literal("delete_sheet"), sheet: z.string() }),
+	z.object({
+		action: z.literal("add_column"),
+		sheet: z.string(),
+		...NewColumn.shape,
+		after: z.string().nullable().optional().describe("Column name to follow. null: first."),
+	}),
+	z.object({
+		action: z.literal("update_column"),
+		sheet: z.string(),
+		column: z.string(),
+		name: z.string().optional(),
+		type: ColumnType.optional(),
+		options: z.array(z.string()).optional().describe("The full list of option names."),
+	}),
+	z.object({ action: z.literal("delete_column"), sheet: z.string(), column: z.string() }),
+]);
+type Action = z.infer<typeof Action>;
+
+/** Defined only when present, for `exactOptionalPropertyTypes`. */
+function given<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+	const entry: Partial<Record<K, V>> = {};
+	if (value !== undefined) entry[key] = value;
+	return entry;
+}
+
+// Names are resolved against the state before the write. A sheet that an earlier action of the
+// same call adds cannot be addressed yet: give its columns in add_sheet.
+function inputOf(state: Workbook, action: Action): OpInput {
+	switch (action.action) {
+		case "set_title":
+			return { op: "workbook.update", title: action.title };
+		case "set_info":
+			return { op: "workbook.update", info: action.info };
+		case "add_sheet":
+			return { op: "sheet.add", name: action.name, ...given("columns", action.columns) };
+		case "rename_sheet":
+			return { op: "sheet.update", sheetId: sheetOf(state, action.sheet).id, name: action.name };
+		case "delete_sheet":
+			return { op: "sheet.delete", sheetId: sheetOf(state, action.sheet).id };
+		case "add_column": {
+			const sheet = sheetOf(state, action.sheet);
+			const after =
+				action.after === undefined || action.after === null
+					? action.after
+					: columnOf(sheet, action.after).id;
+			return {
+				op: "column.add",
+				sheetId: sheet.id,
+				name: action.name,
+				type: action.type,
+				...given("options", action.options),
+				...given("after", after),
+			};
+		}
+		case "update_column": {
+			const sheet = sheetOf(state, action.sheet);
+			const column = columnOf(sheet, action.column);
+			const options = action.options?.map((name) => {
+				const existing = column.options?.find(
+					(option) => option.name.toLowerCase() === name.toLowerCase(),
+				);
+				return existing === undefined ? { name } : { id: existing.id, name };
+			});
+			return {
+				op: "column.update",
+				sheetId: sheet.id,
+				columnId: column.id,
+				...given("name", action.name),
+				...given("type", action.type),
+				...given("options", options),
+			};
+		}
+		case "delete_column": {
+			const sheet = sheetOf(state, action.sheet);
+			return {
+				op: "column.delete",
+				sheetId: sheet.id,
+				columnId: columnOf(sheet, action.column).id,
+			};
+		}
+		default: {
+			const unknown: never = action;
+			return unknown;
+		}
+	}
+}
+
+function rowInputs(
+	sheet: Sheet,
+	rows: readonly {
+		id?: string | undefined;
+		cells: Record<string, z.infer<typeof CellValue>>;
+		body?: Record<string, unknown> | undefined;
+	}[],
+): OpInput[] {
+	return rows.flatMap((row): OpInput[] => {
+		const cells = cellsOf(sheet, row.cells);
+		if (row.id === undefined) {
+			return [{ op: "row.add", sheetId: sheet.id, cells, ...given("body", row.body) }];
+		}
+		const rowId = rowIdOf(sheet, row.id);
+		const update: OpInput = { op: "row.update", sheetId: sheet.id, rowId, cells };
+		return row.body === undefined
+			? [update]
+			: [update, { op: "body.set", sheetId: sheet.id, rowId, body: row.body }];
+	});
+}
+
+export function registerWriteTools(
+	server: McpServer,
+	service: WorkbookService,
+	caller: (ctx: unknown) => Caller,
+): void {
+	server.registerTool(
+		"create_workbook",
+		{
+			description:
+				"Create a workbook with a title, optional info text (Markdown), and sheets with columns. Without sheets it gets one sheet with a text column. Returns the id and the sheets.",
+			inputSchema: z.object({
+				title: z.string().trim().min(1).max(200),
+				info: z.string().optional(),
+				sheets: z
+					.array(z.object({ name: z.string(), columns: z.array(NewColumn).optional() }))
+					.optional(),
+				reason: Reason,
+			}),
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const sheets = args.sheets?.map(
+					(sheet): OpInput => ({
+						op: "sheet.add",
+						name: sheet.name,
+						...given("columns", sheet.columns),
+					}),
+				);
+				const inputs: OpInput[] = [
+					...(args.info === undefined ? [] : [{ op: "workbook.update" as const, info: args.info }]),
+					...(sheets === undefined || sheets.length === 0 ? [DEFAULT_SHEET] : sheets),
+				];
+				const state = await service.createWorkbook(caller(ctx), {
+					title: args.title,
+					inputs,
+					reason: args.reason,
+				});
+				const lines = state.sheets.map(
+					(sheet) =>
+						`Sheet ${sheet.id} "${sheet.name}": ${sheet.columns.map((column) => column.name).join(", ")}`,
+				);
+				return [`Created workbook ${state.id} | rev ${state.rev}`, ...lines].join("\n");
+			}),
+	);
+
+	server.registerTool(
+		"edit_workbook",
+		{
+			description:
+				"Change the structure of a workbook in one change: title, info, sheets, and columns. Each action has an `action` field. Returns the new rev and the ids that were created.",
+			inputSchema: z.object({
+				workbook: z.string(),
+				actions: z.array(Action).min(1),
+				reason: Reason,
+			}),
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const id = workbookIdOf(args.workbook);
+				const state = await service.getWorkbook(caller(ctx), id);
+				const inputs = args.actions.map((action) => inputOf(state, action));
+				const change = await service.write(caller(ctx), id, inputs, args.reason);
+				const created = (change?.ops ?? []).flatMap((op) => {
+					if (op.op === "sheet.add") return [`sheet "${op.sheet.name}" = ${op.sheet.id}`];
+					if (op.op === "column.add") return [`column "${op.column.name}" = ${op.column.id}`];
+					return [];
+				});
+				return writeResult(change, created);
+			}),
+	);
+
+	server.registerTool(
+		"write_rows",
+		{
+			description:
+				"Add or update rows of one sheet in one change. An entry with `id` updates that row; without `id` it adds a row at the end. Cells are keyed by column name; null clears a cell. Returns the new rev and the ids of added rows.",
+			inputSchema: z.object({
+				workbook: z.string(),
+				sheet: z.string().describe("Sheet name or id."),
+				rows: z
+					.array(
+						z.object({
+							id: z.string().optional(),
+							cells: z.record(z.string(), CellValue),
+							body: Body.optional(),
+						}),
+					)
+					.min(1),
+				reason: Reason,
+			}),
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const id = workbookIdOf(args.workbook);
+				const sheet = sheetOf(await service.getWorkbook(caller(ctx), id), args.sheet);
+				const change = await service.write(
+					caller(ctx),
+					id,
+					rowInputs(sheet, args.rows),
+					args.reason,
+				);
+				const added = (change?.ops ?? []).flatMap((op) => (op.op === "row.add" ? [op.row.id] : []));
+				return writeResult(change, added.length === 0 ? [] : [`added: ${idRanges(added)}`]);
+			}),
+	);
+
+	server.registerTool(
+		"delete_rows",
+		{
+			description:
+				"Delete rows of one sheet by id, with their bodies, in one change. Returns the new rev.",
+			inputSchema: z.object({
+				workbook: z.string(),
+				sheet: z.string(),
+				row_ids: z.array(z.string()).min(1),
+				reason: Reason,
+			}),
+			annotations: { destructiveHint: true },
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const id = workbookIdOf(args.workbook);
+				const sheet = sheetOf(await service.getWorkbook(caller(ctx), id), args.sheet);
+				const inputs = args.row_ids.map(
+					(ref): OpInput => ({ op: "row.delete", sheetId: sheet.id, rowId: rowIdOf(sheet, ref) }),
+				);
+				return writeResult(await service.write(caller(ctx), id, inputs, args.reason));
+			}),
+	);
+
+	server.registerTool(
+		"write_body",
+		{
+			description:
+				"Set the body of one row: the detail page shown when the row is opened. Call describe_body_format first. null removes the body. Returns the new rev.",
+			inputSchema: z.object({
+				workbook: z.string(),
+				sheet: z.string(),
+				row_id: z.string(),
+				body: Body.nullable(),
+				reason: Reason,
+			}),
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const id = workbookIdOf(args.workbook);
+				const sheet = sheetOf(await service.getWorkbook(caller(ctx), id), args.sheet);
+				const input: OpInput = {
+					op: "body.set",
+					sheetId: sheet.id,
+					rowId: rowIdOf(sheet, args.row_id),
+					body: args.body,
+				};
+				return writeResult(await service.write(caller(ctx), id, [input], args.reason));
+			}),
+	);
+}
