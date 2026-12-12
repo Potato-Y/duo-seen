@@ -1,0 +1,105 @@
+{
+	"id": "test",
+	"title": "Battery makers 2026",
+	"info": "# Goal\n\nCompare suppliers.",
+	"rev": 18,
+	"createdAt": "2026-01-01T00:01:00.000Z",
+	"updatedAt": "2026-01-01T00:18:00.000Z",
+	"sheets": [
+		{
+			"id": "s1",
+			"name": "Companies",
+			"columns": [
+				{
+					"id": "c1",
+					"name": "Name",
+					"type": "text"
+				},
+				{
+					"id": "c9",
+					"name": "Ranking",
+					"type": "number"
+				},
+				{
+					"id": "c2",
+					"name": "Price",
+					"type": "text"
+				},
+				{
+					"id": "c3",
+					"name": "Listed",
+					"type": "checkbox"
+				},
+				{
+					"id": "c4",
+					"name": "Founded",
+					"type": "date"
+				},
+				{
+					"id": "c5",
+					"name": "Status",
+					"type": "select",
+					"options": [
+						{
+							"id": "o1",
+							"name": "Backlog"
+						},
+						{
+							"id": "o2",
+							"name": "Done"
+						}
+					]
+				},
+				{
+					"id": "c6",
+					"name": "Tags",
+					"type": "select",
+					"options": [
+						{
+							"id": "o3",
+							"name": "battery"
+						},
+						{
+							"id": "o4",
+							"name": "ev"
+						},
+						{
+							"id": "o6",
+							"name": "storage"
+						}
+					]
+				}
+			],
+			"rows": [
+				{
+					"id": "r1",
+					"cells": {
+						"c1": "삼성SDI",
+						"c2": "120",
+						"c3": true,
+						"c4": "1970-01-20",
+						"c5": "o2",
+						"c6": "o3"
+					}
+				},
+				{
+					"id": "r3",
+					"cells": {
+						"c1": "line one\nline two",
+						"c6": "o4"
+					}
+				}
+			],
+			"bodies": {}
+		}
+	],
+	"next": {
+		"sheet": 3,
+		"column": 10,
+		"row": 5,
+		"option": 7
+	},
+	"notes": {
+		"3": "Updated after the Q3 call"
+	}
+}

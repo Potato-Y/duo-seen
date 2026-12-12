@@ -1,0 +1,76 @@
+import Papa from "papaparse";
+import { expect, test } from "vitest";
+import { buildScenario, startLog, write } from "./fixtures/scenario.ts";
+import { type Sheet, sheetToCsv, toCsv } from "./index.ts";
+
+function parse(csv: string): string[][] {
+	return Papa.parse<string[]>(csv.replace(/^﻿/, ""), { skipEmptyLines: true }).data;
+}
+
+function sheetOf(sheets: readonly Sheet[], index = 0): Sheet {
+	const sheet = sheets[index];
+	if (sheet === undefined) throw new Error("no sheet");
+	return sheet;
+}
+
+test("fields with a comma, a quote, a line break, or Korean text survive an independent parser", () => {
+	const records = [
+		["name", "note"],
+		['LG "Energy", Solution', "line one\r\nline two"],
+		["삼성SDI", ""],
+		[" padded ", "a,b"],
+	];
+	expect(parse(toCsv(records, { bom: false }))).toEqual(records);
+});
+
+test("the output uses CRLF line ends and starts with a byte order mark when asked", () => {
+	expect(
+		toCsv(
+			[
+				["a", "b"],
+				["1", "2"],
+			],
+			{ bom: true },
+		),
+	).toBe("﻿a,b\r\n1,2\r\n");
+});
+
+test("a sheet becomes one header record and one record per row, in the text form of each type", () => {
+	const { changes, state } = buildScenario();
+	expect(changes.length).toBeGreaterThan(0);
+	expect(parse(sheetToCsv(sheetOf(state.sheets), { rowIds: true, guardFormulas: false }))).toEqual([
+		["_id", "Name", "Ranking", "Price", "Listed", "Founded", "Status", "Tags"],
+		["r1", "삼성SDI", "", "120", "true", "1970-01-20", "Done", "battery"],
+		["r3", "line one\nline two", "", "", "false", "", "", "ev"],
+	]);
+});
+
+test("the export guard marks free text that a spreadsheet would run as a formula", () => {
+	let log = startLog("Guard", [
+		{
+			op: "sheet.add",
+			name: "S",
+			columns: [
+				{ name: "Text", type: "text" },
+				{ name: "Number", type: "number" },
+			],
+		},
+	]);
+	log = write(log, [
+		{ op: "row.add", sheetId: "s1", cells: { c1: "=HYPERLINK(1)", c2: -5 } },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "@handle", c2: 3 } },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "plain", c2: 0 } },
+	]);
+	const sheet = sheetOf(log.state.sheets);
+	expect(parse(sheetToCsv(sheet, { rowIds: false, guardFormulas: true }))).toEqual([
+		["Text", "Number"],
+		["'=HYPERLINK(1)", "-5"],
+		["'@handle", "3"],
+		["plain", "0"],
+	]);
+	// The snapshot keeps the exact text.
+	expect(parse(sheetToCsv(sheet, { rowIds: false, guardFormulas: false }))[1]).toEqual([
+		"=HYPERLINK(1)",
+		"-5",
+	]);
+});
