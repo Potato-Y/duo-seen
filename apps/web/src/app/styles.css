@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@import "react-data-grid/lib/styles.css";
+
+/* Plain CSS: the Biome configuration does not parse Tailwind directives such as @theme. */
+
+html {
+	color-scheme: light;
+	font-family:
+		ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Pretendard",
+		"Noto Sans KR", "Malgun Gothic", sans-serif;
+}
+
+/* A cell that someone else just wrote. */
+.cell-flash {
+	animation: cell-flash 1.6s ease-out;
+}
+
+@keyframes cell-flash {
+	0%,
+	30% {
+		background-color: oklch(92.4% 0.12 95.746);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+/* react-data-grid reads these variables. */
+.rdg {
+	--rdg-border-color: oklch(92.2% 0 0);
+	--rdg-header-background-color: oklch(98.5% 0 0);
+	--rdg-row-hover-background-color: oklch(98.5% 0 0);
+	--rdg-selection-color: oklch(62.3% 0.214 259.815);
+	--rdg-font-size: 13px;
+	border: 0;
+}

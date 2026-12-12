@@ -1,0 +1,249 @@
+import {
+	type CellInput,
+	type ColumnId,
+	ColumnIdSchema,
+	type Row,
+	type RowId,
+	rowLabel,
+	type Sheet,
+} from "@duo-seen/core";
+import { Maximize2, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { DataGrid, type Column as GridColumn } from "react-data-grid";
+import { m } from "../../shared/messages.ts";
+import { BUTTON_GHOST } from "../../shared/ui/classes.ts";
+import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
+import { IconButton } from "../../shared/ui/icon-button.tsx";
+import { PromptDialog } from "../../shared/ui/prompt-dialog.tsx";
+import { flashKey, useWorkbookState, useWrite } from "../workbook/index.ts";
+import { AddColumnButton } from "./add-column-button.tsx";
+import { CellView } from "./cell-view.tsx";
+import type { ColumnDialog } from "./column-dialog.ts";
+import { ColumnHeader } from "./column-header.tsx";
+import { useColumnWidths } from "./column-widths.ts";
+import { GridEditor } from "./grid-editor.tsx";
+import { OptionsDialog } from "./options-dialog.tsx";
+
+/** A row as the grid holds it. `draft` is what an open editor has entered so far. */
+type GridRow = {
+	readonly row: Row;
+	readonly draft?: { readonly columnId: ColumnId; readonly input: CellInput };
+};
+
+const ROW_HEIGHT = 34;
+const DEFAULT_WIDTH = 180;
+const OPEN_COLUMN = "_open";
+
+type SheetGridProps = {
+	sheet: Sheet;
+	onOpenRow(rowId: RowId): void;
+};
+
+export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
+	const { workbook, flashes } = useWorkbookState();
+	const write = useWrite();
+	const [widths, setWidth] = useColumnWidths(workbook.id, sheet.id);
+	const [columnDialog, setColumnDialog] = useState<ColumnDialog>(null);
+	const [deleting, setDeleting] = useState<Row | null>(null);
+	const rows = useMemo(() => sheet.rows.map((row): GridRow => ({ row })), [sheet.rows]);
+
+	const columns = useMemo((): GridColumn<GridRow>[] => {
+		const writeCell = (rowId: RowId, columnId: ColumnId, input: CellInput) =>
+			void write([{ op: "row.update", sheetId: sheet.id, rowId, cells: { [columnId]: input } }]);
+		return [
+			{
+				key: OPEN_COLUMN,
+				name: "",
+				width: 60,
+				minWidth: 60,
+				frozen: true,
+				resizable: false,
+				renderCell: ({ row, tabIndex }) => {
+					const label = rowLabel(sheet, row.row);
+					return (
+						<span className="flex h-full items-center gap-0.5">
+							<IconButton
+								label={m.openRow(label)}
+								tabIndex={tabIndex}
+								onClick={() => onOpenRow(row.row.id)}
+							>
+								<Maximize2 size={14} />
+							</IconButton>
+							<IconButton
+								label={m.deleteRow}
+								tabIndex={tabIndex}
+								className="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
+								onClick={() => setDeleting(row.row)}
+							>
+								<Trash2 size={14} />
+							</IconButton>
+						</span>
+					);
+				},
+			},
+			...sheet.columns.map(
+				(column): GridColumn<GridRow> => ({
+					key: column.id,
+					name: column.name,
+					width: widths[column.id] ?? DEFAULT_WIDTH,
+					minWidth: 60,
+					resizable: true,
+					renderHeaderCell: () => <ColumnHeader column={column} onOpen={setColumnDialog} />,
+					renderCell: ({ row, tabIndex }) => (
+						<CellView
+							column={column}
+							value={row.row.cells[column.id]}
+							tabIndex={tabIndex}
+							onToggle={(checked) => writeCell(row.row.id, column.id, checked)}
+						/>
+					),
+					// A checkbox toggles in place and has no editor.
+					renderEditCell:
+						column.type === "checkbox"
+							? null
+							: ({ row, onRowChange }) => (
+									<GridEditor
+										column={column}
+										value={row.row.cells[column.id]}
+										rowHeight={ROW_HEIGHT}
+										onChange={(input, commit) =>
+											onRowChange({ ...row, draft: { columnId: column.id, input } }, commit)
+										}
+									/>
+								),
+					editorOptions: { displayCellContent: true },
+					cellClass: (row) =>
+						flashes.has(flashKey(sheet.id, row.row.id, column.id)) ? "cell-flash" : undefined,
+				}),
+			),
+		];
+	}, [sheet, widths, flashes, write, onOpenRow]);
+
+	const dialogColumn = columnDialog?.column;
+	return (
+		<div className="flex min-h-0 flex-1 flex-col">
+			<div className="flex shrink-0 items-center gap-1 border-b border-neutral-200 px-3 py-1.5">
+				<button
+					type="button"
+					className={BUTTON_GHOST}
+					onClick={() => void write([{ op: "row.add", sheetId: sheet.id }])}
+					disabled={sheet.columns.length === 0}
+				>
+					<Plus size={14} />
+					{m.newRow}
+				</button>
+				<AddColumnButton sheetId={sheet.id} />
+			</div>
+			{sheet.columns.length === 0 ? (
+				<p className="px-4 py-8 text-center text-neutral-500">{m.noColumns}</p>
+			) : (
+				<DataGrid
+					className="rdg-light min-h-0 flex-1"
+					aria-label={sheet.name}
+					columns={columns}
+					rows={rows}
+					rowHeight={ROW_HEIGHT}
+					headerRowHeight={ROW_HEIGHT}
+					rowClass={() => "group/row"}
+					getRowKey={(row) => row.row.id}
+					onRowsChange={(changed, { indexes }) => {
+						for (const index of indexes) {
+							const draft = changed[index]?.draft;
+							const rowId = changed[index]?.row.id;
+							if (draft === undefined || rowId === undefined) continue;
+							void write([
+								{
+									op: "row.update",
+									sheetId: sheet.id,
+									rowId,
+									cells: { [draft.columnId]: draft.input },
+								},
+							]);
+						}
+					}}
+					onColumnResize={(column, width) => {
+						const columnId = ColumnIdSchema.safeParse(column.key);
+						if (columnId.success) setWidth(columnId.data, width);
+					}}
+					renderers={{
+						noRowsFallback: (
+							<p className="col-span-full px-4 py-6 text-center text-neutral-400">{m.noRows}</p>
+						),
+					}}
+				/>
+			)}
+
+			<PromptDialog
+				open={columnDialog?.kind === "rename"}
+				onOpenChange={(open) => !open && setColumnDialog(null)}
+				title={m.renameColumn}
+				label={m.columnName}
+				initial={dialogColumn?.name ?? ""}
+				onSubmit={(name) => {
+					if (dialogColumn !== undefined && name !== dialogColumn.name) {
+						void write([
+							{ op: "column.update", sheetId: sheet.id, columnId: dialogColumn.id, name },
+						]);
+					}
+				}}
+			/>
+			<ConfirmDialog
+				open={columnDialog?.kind === "type"}
+				onOpenChange={(open) => !open && setColumnDialog(null)}
+				title={
+					columnDialog?.kind === "type"
+						? m.changeTypeTitle(columnDialog.column.name, m.columnTypes[columnDialog.type])
+						: ""
+				}
+				description={m.changeTypeBody}
+				confirmLabel={m.changeType}
+				onConfirm={() => {
+					if (columnDialog?.kind !== "type") return;
+					void write([
+						{
+							op: "column.update",
+							sheetId: sheet.id,
+							columnId: columnDialog.column.id,
+							type: columnDialog.type,
+						},
+					]);
+				}}
+			/>
+			{columnDialog?.kind === "options" && (
+				<OptionsDialog
+					column={columnDialog.column}
+					onClose={() => setColumnDialog(null)}
+					onSave={(options) =>
+						void write([
+							{ op: "column.update", sheetId: sheet.id, columnId: columnDialog.column.id, options },
+						])
+					}
+				/>
+			)}
+			<ConfirmDialog
+				open={columnDialog?.kind === "delete"}
+				onOpenChange={(open) => !open && setColumnDialog(null)}
+				title={m.deleteColumnTitle(dialogColumn?.name ?? "")}
+				description={m.deleteColumnBody}
+				confirmLabel={m.deleteColumn}
+				danger
+				onConfirm={() => {
+					if (dialogColumn === undefined) return;
+					void write([{ op: "column.delete", sheetId: sheet.id, columnId: dialogColumn.id }]);
+				}}
+			/>
+			<ConfirmDialog
+				open={deleting !== null}
+				onOpenChange={(open) => !open && setDeleting(null)}
+				title={m.deleteRowTitle(deleting === null ? "" : rowLabel(sheet, deleting))}
+				description={m.deleteRowBody}
+				confirmLabel={m.deleteRow}
+				danger
+				onConfirm={() => {
+					if (deleting !== null)
+						void write([{ op: "row.delete", sheetId: sheet.id, rowId: deleting.id }]);
+				}}
+			/>
+		</div>
+	);
+}
