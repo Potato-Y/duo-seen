@@ -1,7 +1,8 @@
 import { formatCell } from "./column-types.ts";
 import type { ColumnType, Sheet } from "./model.ts";
 
-const BOM = "﻿";
+// Written as a character code: a literal byte order mark is invisible in an editor.
+const BOM = String.fromCharCode(0xfeff);
 const NEEDS_QUOTES = /[",\r\n]/;
 const FORMULA_START = /^[=+\-@\t\r]/;
 

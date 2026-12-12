@@ -3,8 +3,10 @@ import { expect, test } from "vitest";
 import { buildScenario, startLog, write } from "./fixtures/scenario.ts";
 import { type Sheet, sheetToCsv, toCsv } from "./index.ts";
 
+const BOM = String.fromCharCode(0xfeff);
+
 function parse(csv: string): string[][] {
-	return Papa.parse<string[]>(csv.replace(/^﻿/, ""), { skipEmptyLines: true }).data;
+	return Papa.parse<string[]>(csv.replace(BOM, ""), { skipEmptyLines: true }).data;
 }
 
 function sheetOf(sheets: readonly Sheet[], index = 0): Sheet {
@@ -32,7 +34,7 @@ test("the output uses CRLF line ends and starts with a byte order mark when aske
 			],
 			{ bom: true },
 		),
-	).toBe("﻿a,b\r\n1,2\r\n");
+	).toBe(`${BOM}a,b\r\n1,2\r\n`);
 });
 
 test("a sheet becomes one header record and one record per row, in the text form of each type", () => {
