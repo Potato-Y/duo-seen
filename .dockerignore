@@ -1,0 +1,7 @@
+.git
+.agents
+.audit
+.data
+.github
+**/node_modules
+**/dist

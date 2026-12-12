@@ -1,0 +1,97 @@
+# duo-seen
+
+duo-seen is a workbook that you and your AI agents edit at the same time. You work in the browser. Your agents work through MCP. Each side sees the other's edits as they happen, and every edit lands in a timeline with its reason.
+
+It runs on your own PC and stores each workbook as plain files, so you can read your data without the app.
+
+## What it does
+
+- A workbook holds sheets. A sheet is a table with typed columns: text, number, checkbox, date, select, multi-select, and URL.
+- A row can have a body: a longer page that an agent writes as structured UI (headings, tables, callouts, Markdown) and the browser renders.
+- An info area at the top of each workbook holds its goal or notes, in Markdown.
+- An agent must give a reason for every edit. The timeline shows who changed what and why.
+- You can restore the workbook to any earlier revision. A restore is itself an entry in the timeline, so nothing is lost.
+- A workbook exports to XLSX or CSV.
+
+## Run it
+
+You need Node.js 24 or later.
+
+```sh
+npx -y duo-seen
+```
+
+The server prints two addresses: one to open in the browser, and one to give to your agents. It listens on `127.0.0.1:4820` and keeps its data in `~/duo-seen`.
+
+The package is not on npm until the first release. Until then, run it from source:
+
+```sh
+git clone --recurse-submodules git@github.com:Potato-Y/duo-seen.git
+cd duo-seen
+npm install
+npm run build
+npm start
+```
+
+### With Docker
+
+```sh
+docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data ghcr.io/potato-y/duo-seen
+```
+
+Inside a container the server cannot tell your own PC from the network, so it requires an access token. The container log (`docker logs <container>`) prints the browser address with the token in it, and the token for your agents. To choose the token yourself, add `-e DUO_SEEN_TOKEN=<a long random string>`.
+
+## Connect an agent
+
+Start the server first. Then add `http://127.0.0.1:4820/mcp` to your agent as an HTTP MCP server. The `agent` parameter sets the name that the timeline shows for that agent.
+
+| Agent | Setup |
+| --- | --- |
+| Claude Code | `claude mcp add --transport http duo-seen "http://127.0.0.1:4820/mcp?agent=claude-code"` |
+| Codex CLI | `codex mcp add duo-seen --url "http://127.0.0.1:4820/mcp?agent=codex"` |
+| Gemini CLI | `gemini mcp add --transport http duo-seen "http://127.0.0.1:4820/mcp?agent=gemini"` |
+| Cursor | In `~/.cursor/mcp.json`: `{"mcpServers":{"duo-seen":{"url":"http://127.0.0.1:4820/mcp?agent=cursor"}}}` |
+| Claude Desktop | It starts local servers over stdio only. In `claude_desktop_config.json`: `{"mcpServers":{"duo-seen":{"command":"npx","args":["-y","mcp-remote","http://127.0.0.1:4820/mcp?agent=claude-desktop"]}}}` |
+
+When the server requires a token, send it as the header `Authorization: Bearer <token>`, or add `&token=<token>` to the address.
+
+Then ask your agent something like: "Create a duo-seen workbook that compares the five largest EV battery makers, with a row per company."
+
+## Your data
+
+Each workbook is a folder under `~/duo-seen/workbooks/`.
+
+| File | Contents |
+| --- | --- |
+| `changes.jsonl` | Every change, one JSON object per line, with who made it and why. This file is the source of truth. |
+| `workbook.json` | The title, the sheets, and their columns. |
+| `info.md` | The info area. |
+| `sheets/*.csv` | One CSV per sheet. It opens in Excel. |
+| `bodies/` | One JSON file per row body. |
+
+The server rewrites every file except `changes.jsonl` after each change. Edit those files and the server overwrites your edit. To back up a workbook, copy its folder. A deleted workbook moves to `~/duo-seen/trash/`.
+
+## Configuration
+
+| Flag | Environment variable | Default |
+| --- | --- | --- |
+| `--port` | `DUO_SEEN_PORT` | `4820` |
+| `--host` | `DUO_SEEN_HOST` | `127.0.0.1` |
+| `--data-dir` | `DUO_SEEN_DATA_DIR` | `~/duo-seen` |
+| `--require-token` | `DUO_SEEN_REQUIRE_TOKEN=1` | off on `127.0.0.1`, always on for any other host |
+| | `DUO_SEEN_TOKEN` | a token that the server creates and stores in the data directory |
+
+## Security
+
+- By default the server accepts connections from your own PC only, and it rejects requests that a web page in your browser tries to send to it.
+- On a PC that several people log in to, any of them can reach the server. Start it with `--require-token` in that case.
+- Do not expose the port to the internet. v1 has no user accounts and no guest access.
+- An agent can write anything into a cell or a body, including text that it copied from a web page. A body cannot run scripts, and the CSV export marks cells that a spreadsheet program would run as formulas.
+
+## Limits of v1
+
+No formulas, no row or column reordering, no undo of a single change, no import from CSV or XLSX, and no shared links for guests. Two edits to the same cell at the same moment do not merge: the later one wins, and the timeline keeps both.
+
+## Develop
+
+See [`AGENTS.md`](AGENTS.md) and [`.agents/docs/develop/`](.agents/docs/develop/README.md). The reasons behind the design are in the ADRs under `.agents/docs/adr/`.

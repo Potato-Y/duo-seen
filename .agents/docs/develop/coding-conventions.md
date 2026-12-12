@@ -34,13 +34,14 @@ Biome enforces formatting, import order, and the import boundaries in `project-s
 
 ## React
 
-- Write function components. Keep one component per file, named like the file.
+- Write function components. Keep one component per file, named like the file. The body components are the exception: they are small and live together in `features/row-detail/body-renderer.tsx`.
 - Read workbook state through the hooks in `features/workbook/`. Do not copy it into component state.
 - Send a write with the API client and wait for the change to arrive on the stream. Do not change workbook state locally (ADR 0007).
 - Keep local state for what only the component knows: the open editor, a draft value, a panel width.
 - Take every user-visible string from `shared/messages.ts`.
 - Use the Radix primitives in `shared/ui/` for menus, popovers, and dialogs, so keyboard and screen-reader behavior stays correct.
-- Style with Tailwind classes. Add a CSS file only for something Tailwind cannot express.
+- Style with Tailwind classes. Add a CSS file only for something Tailwind cannot express. Biome rejects Tailwind's own at-rules such as `@apply`, so `app/styles.css` is plain CSS.
+- `app/zod-config.ts` must stay the first import of `app/main.tsx`. It turns off zod's `eval` probe, which the server's content security policy would report.
 
 ## Naming
 

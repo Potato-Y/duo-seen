@@ -16,7 +16,7 @@ Run these from the repository root.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Starts the server on port 4820 with the data directory `.data/` and the Vite dev server on port 5173. Open `http://localhost:5173`. |
-| `npm run build` | Builds core, then the web client, then the server bundle with the web client inside. |
+| `npm run build` | Builds the web client, then bundles the server with core and every dependency into `apps/server/dist/cli.mjs`, and copies the web build to `apps/server/dist/public`. |
 | `npm start` | Runs the built server. |
 | `npm test` | Runs every test. |
 | `npm run check` | Runs Biome and the TypeScript compiler on every package. |
@@ -45,6 +45,10 @@ Run these from the repository root.
 - Make one commit per change that stands on its own and passes `npm run check` and `npm test`.
 - Use the body to say why, when the subject does not.
 - Work on a branch. Do not commit to `main` directly.
+
+## Docker
+
+`docker build -t duo-seen .` builds the image from the repository root. `docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen` runs it. The server in the container requires the token and prints it in the log.
 
 ## ADR changes
 
