@@ -1,0 +1,33 @@
+{
+	"name": "duo-seen",
+	"version": "0.1.0",
+	"description": "Workbooks that a person edits in the browser and AI agents edit over MCP, at the same time.",
+	"license": "MIT",
+	"type": "module",
+	"bin": {
+		"duo-seen": "dist/cli.mjs"
+	},
+	"files": [
+		"dist"
+	],
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"dev": "node --watch src/cli.ts --data-dir ../../.data",
+		"build": "tsdown && node scripts/copy-web.mjs",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@hono/node-server": "^2.1.11",
+		"@modelcontextprotocol/node": "2.1.2",
+		"@modelcontextprotocol/server": "2.5.0",
+		"hono": "^4.13.26",
+		"write-excel-file": "4.1.13",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@modelcontextprotocol/client": "2.5.0",
+		"tsdown": "0.23.10"
+	}
+}

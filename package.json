@@ -1,0 +1,27 @@
+{
+	"name": "duo-seen-workspace",
+	"private": true,
+	"type": "module",
+	"workspaces": [
+		"packages/*",
+		"apps/*"
+	],
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"dev": "concurrently -k -n server,web \"npm run dev -w duo-seen\" \"npm run dev -w @duo-seen/web\"",
+		"build": "npm run build -w @duo-seen/web && npm run build -w duo-seen",
+		"start": "node apps/server/dist/cli.mjs",
+		"test": "vitest run",
+		"check": "biome check . && npm run typecheck --workspaces",
+		"fix": "biome check --write ."
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.11",
+		"@types/node": "24.19.5",
+		"concurrently": "10.1.0",
+		"typescript": "7.0.2",
+		"vitest": "5.1.2"
+	}
+}

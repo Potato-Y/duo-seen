@@ -1,0 +1,30 @@
+{
+	"name": "@duo-seen/web",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@json-render/core": "0.24.0",
+		"@json-render/react": "0.24.0",
+		"lucide-react": "^1.91.0",
+		"radix-ui": "^1.8.4",
+		"react": "19.3.1",
+		"react-data-grid": "7.0.0-beta.64",
+		"react-dom": "19.3.1",
+		"react-markdown": "^10.1.0",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@tailwindcss/vite": "4.3.5",
+		"@types/react": "^19.3.3",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "6.3.1",
+		"tailwindcss": "4.3.5",
+		"vite": "8.4.2"
+	}
+}

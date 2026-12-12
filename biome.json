@@ -1,0 +1,108 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	},
+	"files": {
+		"includes": [
+			"**",
+			"!.agents/docs/adr",
+			"!**/*.md",
+			"!**/fixtures/*.json",
+			"!**/fixtures/*.jsonl"
+		]
+	},
+	"formatter": {
+		"lineWidth": 100
+	},
+	"linter": {
+		"rules": {
+			"preset": "recommended",
+			"suspicious": {
+				"noImportCycles": "error"
+			},
+			"style": {
+				"noDefaultExport": "error",
+				"noNonNullAssertion": "error",
+				"useImportType": "error"
+			},
+			"nursery": {
+				"noFloatingPromises": "error"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["packages/core/src/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["node:*", "react", "react-dom", "hono", "duo-seen", "@duo-seen/web"],
+										"message": "packages/core is pure: no Node.js, DOM, or app imports (ADR 0002)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/web/src/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["node:*", "duo-seen", "@duo-seen/core/*"],
+										"message": "The web client imports only @duo-seen/core through its entry point (ADR 0002)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/server/src/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@duo-seen/web", "@duo-seen/core/*", "react", "react-dom"],
+										"message": "The server imports only @duo-seen/core through its entry point (ADR 0002)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/*.config.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noDefaultExport": "off"
+					}
+				}
+			}
+		}
+	]
+}
