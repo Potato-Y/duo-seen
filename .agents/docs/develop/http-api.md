@@ -4,10 +4,12 @@ This is the reference for the routes that the web client uses. The server serves
 
 ## Rules for every request
 
-- `Host` and `Origin` must name the address that the server listens on, or an origin listed in `DUO_SEEN_ALLOWED_ORIGINS`. Otherwise the server answers 403.
-- A request with a body must have `Content-Type: application/json`. Otherwise the server answers 415.
+- `Host` must name the address that the server listens on, or the host of an origin listed in `DUO_SEEN_ALLOWED_ORIGINS`. `Origin`, when present, must have the same host as `Host` or be in that list. Otherwise the server answers 403.
+- A server that listens on every interface accepts any `Host`, because it cannot know its public name. It always requires the token.
+- A request with a body must have `Content-Type: application/json`. Otherwise the server answers 415 with the code `invalid_input`.
 - When the server requires the token, a request without it gets 401. The token comes from `Authorization: Bearer <token>`, the cookie `duo_seen_token`, or the query parameter `token`. A page request with a valid `token` parameter sets the cookie.
-- An error has the body `{ "error": { "code", "message" } }`.
+- An error has the body `{ "error": { "code", "message" } }`. An error that is not the caller's fault is a 500 with the code `internal`.
+- Every response carries a `Content-Security-Policy` that lets the page load scripts, styles, and images from this server only.
 
 | `code` | Status |
 | --- | --- |
@@ -65,6 +67,6 @@ This is the reference for the routes that the web client uses. The server serves
 
 Each event has the name `change`, the `rev` as its id, and the `Change` as JSON data.
 
-- The stream first sends every change after `since`, then each new change.
+- The stream first sends every change after `since`, then each new change. Without `since` it starts at the current revision.
 - The server sends a comment line every 25 seconds to keep the connection open.
 - A client applies a change only when its `rev` is the client's `rev` plus one. It ignores a lower `rev`. On a higher `rev` it loads the workbook again.

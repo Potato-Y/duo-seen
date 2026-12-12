@@ -45,12 +45,12 @@ Folders follow the layers of a request.
 | Folder | Contents | May import |
 | --- | --- | --- |
 | `cli.ts`, `config.ts` | Parse flags and environment into `Config`, start the server. | everything below |
-| `http/` | The Hono app, routes, the auth and origin checks, SSE. | `service/`, core |
+| `http/` | The Hono app, routes, the guard (`Host`, `Origin`, token, content type), SSE. | `service/`, core |
 | `mcp/` | The MCP handler, one file per group of tools, text formatting for results. | `service/`, core |
 | `service/` | `WorkbookService`: the functions that routes and tools call. Role checks. | `store/`, `export/`, core |
 | `store/` | `WorkbookStore`: state in memory, the write queue, subscribers. | `storage/`, core |
 | `storage/` | File system code: the log, the snapshot, the lock, the workbook list. | core |
-| `export/` | XLSX and CSV export. | core |
+| `export/` | XLSX export. CSV export is `sheetToCsv` from core. | core |
 
 A folder imports only from the folders named in its row. `mcp/` is the only folder that imports the MCP SDK. `storage/` is the only folder that imports `node:fs`.
 

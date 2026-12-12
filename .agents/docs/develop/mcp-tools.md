@@ -8,7 +8,7 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 - A result is one text block. Do not add `structuredContent`.
 - Address a sheet by name or id, a column by name, and a select option by name. Address a row by id.
 - Every write tool requires `reason` and rejects an empty one. One call writes one change.
-- With default arguments, a result stays under about 8,000 tokens.
+- With default arguments, a result stays under about 8,000 tokens. `read_rows` and `get_changes` stop at 6,000 estimated tokens and say how to continue. The estimate counts one token per non-ASCII character, because Korean text costs about that.
 - Mark each read tool with `readOnlyHint: true`. Mark `delete_rows` with `destructiveHint: true`.
 - Keep each tool description under 60 words. Say what the tool returns and when to use it.
 - The server has at most 12 tools.
@@ -18,14 +18,14 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `list_workbooks` | | One line per workbook: id, title, `rev`, last update, sheets with row counts. |
-| `get_workbook` | `workbook` | Title, `rev`, the info text, and per sheet its id, name, row count, and columns with types and options. |
+| `get_workbook` | `workbook`, `max_info_chars?` | Title, `rev`, the info text, and per sheet its id, name, row count, and columns with types and options. `max_info_chars` defaults to 4000. Pass 0 for no limit. |
 | `read_rows` | `workbook`, `sheet`, `columns?`, `filter?`, `search?`, `row_ids?`, `offset?`, `limit?`, `max_cell_chars?` | CSV with a header, then a status line. |
 | `read_body` | `workbook`, `sheet`, `row_id` | The body of one row as JSON, or a line that says the row has none. |
-| `get_changes` | `workbook`, `since_rev?`, `limit?` | One line per change: `rev`, time, actor, reason, summary. |
+| `get_changes` | `workbook`, `since_rev?`, `limit?` | One line per change, oldest first: `rev`, time, actor, description, summary. With `since_rev`, the changes after it. Without it, the latest `limit` changes. `limit` defaults to 50. |
 | `describe_body_format` | | The body components with their props, and one example. |
 | `create_workbook` | `title`, `info?`, `sheets?`, `reason` | The new workbook id and its sheets. |
 | `edit_workbook` | `workbook`, `actions`, `reason` | The new `rev` and the ids that were created. |
-| `write_rows` | `workbook`, `sheet`, `rows`, `reason` | The new `rev` and the ids of added rows, in order. |
+| `write_rows` | `workbook`, `sheet`, `rows`, `reason` | The new `rev` and the ids of added rows, in order, with consecutive ids as a range such as `r1-r120`. |
 | `delete_rows` | `workbook`, `sheet`, `row_ids`, `reason` | The new `rev`. |
 | `write_body` | `workbook`, `sheet`, `row_id`, `body`, `reason` | The new `rev`. |
 
@@ -40,7 +40,7 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 
 The CSV header is `_id`, `_body`, then the columns. `_body` is `1` when the row has a body.
 
-The status line reads `rows 1-50 of 213 matched (sheet has 480) | rev 57`.
+The status line reads `rows 1-50 of 213 matched (sheet has 480) | rev 57`. When the result stops early, it ends with `| stopped at the size limit, continue with offset 31`.
 
 ## `edit_workbook` actions
 
@@ -57,13 +57,19 @@ The status line reads `rows 1-50 of 213 matched (sheet has 480) | rev 57`.
 | `update_column` | `sheet`, `column`, `name?`, `type?`, `options?` |
 | `delete_column` | `sheet`, `column` |
 
+Every action resolves a sheet or column name against the workbook as it was before the call. An action cannot refer to a sheet or a column that an earlier action of the same call adds. `add_sheet` takes `columns` for that reason.
+
+## `get_changes`
+
+The description of a change is the text that a person wrote for it later, or else its reason. A change that only edits a description is not listed. A reason longer than 300 characters is cut.
+
 ## `write_rows`
 
 `rows` is an array of `{ id?, cells, body? }`. An entry with an `id` updates that row and leaves unnamed columns unchanged. An entry without an `id` adds a row at the end. In `cells`, a key is a column name and `null` clears the cell.
 
 ## The agent name
 
-The timeline shows the value of the `agent` query parameter of the MCP URL, for example `http://127.0.0.1:4820/mcp?agent=claude-code`. Without it, the server uses the client name that the MCP request carries, and then `agent`.
+The timeline shows the value of the `agent` query parameter of the MCP URL, for example `http://127.0.0.1:4820/mcp?agent=claude-code`. Without it, the server uses the client name that the MCP request carries, and then `agent`. Only clients of the 2026-07-28 protocol revision send their name with a request, so an older client without the parameter appears as `agent`.
 
 ## Server instructions
 
