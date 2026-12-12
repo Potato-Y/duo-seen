@@ -4,6 +4,7 @@ export {
 	BODY_COMPONENTS,
 	type BodyComponentName,
 	describeBodyCatalog,
+	MAX_BODY_CHARS,
 	MAX_BODY_ELEMENTS,
 	validateBody,
 } from "./body.ts";

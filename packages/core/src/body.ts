@@ -7,6 +7,8 @@ import { type Body, type BodyElement, BodySchema } from "./model.ts";
 // Removing one or changing its props breaks stored bodies.
 
 export const MAX_BODY_ELEMENTS = 500;
+/** The limit on a body as JSON text. It bounds what `read_body` returns and what each version adds to the log. */
+export const MAX_BODY_CHARS = 60_000;
 
 type ComponentDef = {
 	readonly description: string;
@@ -154,6 +156,12 @@ export function validateBody(input: unknown): Body {
 		);
 	}
 	if (!keys.has(root)) throw invalid(`The body root "${root}" is not a key of elements.`);
+	const size = JSON.stringify(parsed.data).length;
+	if (size > MAX_BODY_CHARS) {
+		throw invalid(
+			`A body can be at most ${MAX_BODY_CHARS} characters of JSON. This one is ${size}. Move long text into several rows or shorten it.`,
+		);
+	}
 
 	const checked: Record<string, BodyElement> = {};
 	for (const [key, element] of Object.entries(elements)) {
@@ -220,7 +228,7 @@ export function describeBodyCatalog(): string {
 	});
 	return [
 		'A body is JSON: {"root": "<key>", "elements": {"<key>": {"type": "<Component>", "props": {...}, "children": ["<key>"]}}}.',
-		`Keys are any strings. Every element must be reachable from root exactly once. At most ${MAX_BODY_ELEMENTS} elements. Only components marked "+ children" take children. No other fields are allowed.`,
+		`Keys are any strings. Every element must be reachable from root exactly once. At most ${MAX_BODY_ELEMENTS} elements and ${MAX_BODY_CHARS} characters of JSON. Only components marked "+ children" take children. No other fields are allowed.`,
 		"Components:",
 		...components,
 		`Example: ${JSON.stringify(EXAMPLE)}`,

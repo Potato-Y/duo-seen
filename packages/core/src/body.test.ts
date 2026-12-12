@@ -72,6 +72,22 @@ test("a link that is not http, https, or mailto is rejected", () => {
 	expect(rejected(link("mailto:a@example.com"))).toBe(false);
 });
 
+test("a body over the size limit is rejected", () => {
+	const stack = (paragraphs: number) => {
+		const keys = Array.from({ length: paragraphs }, (_, index) => `p${index}`);
+		return {
+			root: "page",
+			elements: {
+				page: { type: "Stack", props: {}, children: keys },
+				...Object.fromEntries(keys.map((key) => [key, text("가".repeat(15_000))])),
+			},
+		};
+	};
+	// The limit is 60,000 characters of JSON. Five paragraphs are 75,000, three are 45,000.
+	expect(rejected(stack(5))).toBe(true);
+	expect(rejected(stack(3))).toBe(false);
+});
+
 test("fields outside the static subset are rejected", () => {
 	const element = text("x");
 	expect(rejected({ root: "a", elements: { a: element }, state: { n: 1 } })).toBe(true);

@@ -13,8 +13,16 @@ export class LogError extends Error {
 export async function appendChange(file: string, change: Change): Promise<void> {
 	const handle = await open(file, "a");
 	try {
-		await handle.appendFile(`${JSON.stringify(change)}\n`);
-		await handle.sync();
+		const { size } = await handle.stat();
+		try {
+			await handle.appendFile(`${JSON.stringify(change)}\n`);
+			await handle.sync();
+		} catch (error) {
+			// A failed write, such as a full disk, can leave part of the line. Remove it: a later
+			// append would bury it in the middle of the log, and the workbook would no longer load.
+			await handle.truncate(size).catch(() => {});
+			throw error;
+		}
 	} finally {
 		await handle.close();
 	}
