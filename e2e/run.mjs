@@ -1,0 +1,361 @@
+// End-to-end check of the built app in a real browser. Run `npm run build` first, then
+// `npm run e2e`. It starts the bundled server on a free port with a temporary data directory,
+// writes to it as an agent over MCP, and drives the page in Firefox.
+//
+// DUO_SEEN_E2E_BROWSER is the path of the Firefox binary. Default: /usr/bin/firefox.
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import puppeteer from "puppeteer-core";
+
+const CLI = fileURLToPath(new URL("../apps/server/dist/cli.mjs", import.meta.url));
+const FIREFOX = process.env.DUO_SEEN_E2E_BROWSER ?? "/usr/bin/firefox";
+if (!existsSync(CLI))
+	throw new Error("apps/server/dist/cli.mjs is missing. Run `npm run build` first.");
+if (!existsSync(FIREFOX)) throw new Error(`No Firefox at ${FIREFOX}. Set DUO_SEEN_E2E_BROWSER.`);
+
+const dataDir = mkdtempSync(join(tmpdir(), "duo-seen-e2e-"));
+const results = [];
+const consoleErrors = [];
+const check = (name, ok, detail = "") =>
+	results.push(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const server = spawn(process.execPath, [CLI, "--port", "0", "--data-dir", dataDir], {
+	cwd: tmpdir(),
+});
+let serverLog = "";
+server.stdout.on("data", (chunk) => {
+	serverLog += chunk;
+});
+server.stderr.on("data", (chunk) => {
+	serverLog += chunk;
+});
+let base;
+for (let tries = 0; tries < 100 && base === undefined; tries += 1) {
+	await sleep(100);
+	base = /MCP: +(http:\/\/\S+)\/mcp/.exec(serverLog)?.[1];
+}
+if (base === undefined) throw new Error(`The server did not start: ${serverLog}`);
+
+const mcp = new Client({ name: "e2e", version: "1.0.0" });
+await mcp.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp?agent=claude-code`)));
+async function call(name, args = {}) {
+	const result = await mcp.callTool({ name, arguments: args });
+	const text = result.content.map((block) => block.text).join("\n");
+	if (result.isError) throw new Error(`${name}: ${text}`);
+	return text;
+}
+
+const BODY = {
+	root: "page",
+	elements: {
+		page: { type: "Stack", props: {}, children: ["heading", "facts", "note", "plants", "source"] },
+		heading: { type: "Heading", props: { text: "LG에너지솔루션 요약", level: 2 } },
+		facts: { type: "KeyValue", props: { items: [{ key: "본사", value: "서울" }] } },
+		note: {
+			type: "Callout",
+			props: { tone: "warning", title: "확인 필요", text: "잠정치입니다." },
+		},
+		plants: {
+			type: "Table",
+			props: { columns: ["공장", "생산 능력"], rows: [["폴란드", "86 GWh"]] },
+		},
+		source: {
+			type: "Markdown",
+			props: {
+				text: "출처: [사업보고서](https://example.com/report) <script>alert(1)</script> ![x](https://example.com/pixel.png)",
+			},
+		},
+	},
+};
+
+const created = await call("create_workbook", {
+	title: "전기차 배터리 시장 조사",
+	info: "## 목표\n\n배터리 제조사의 **생산 능력**을 비교한다.",
+	sheets: [
+		{
+			name: "제조사",
+			columns: [
+				{ name: "회사", type: "text" },
+				{ name: "국가", type: "select", options: ["한국", "중국", "일본"] },
+				{ name: "매출", type: "number" },
+				{ name: "상장", type: "checkbox" },
+				{ name: "제품", type: "multi_select" },
+			],
+		},
+	],
+	reason: "배터리 시장 조사 workbook 생성",
+});
+const id = /workbook (\S+)/.exec(created)?.[1];
+await call("write_rows", {
+	workbook: id,
+	sheet: "제조사",
+	reason: "1차 조사 결과 입력",
+	rows: [
+		{
+			cells: { 회사: "LG에너지솔루션", 국가: "한국", 매출: 33.7, 상장: true, 제품: ["파우치"] },
+			body: BODY,
+		},
+		{ cells: { 회사: "CATL", 국가: "중국", 매출: 76.2, 상장: true } },
+		{ cells: { 회사: "파나소닉", 국가: "일본", 매출: 9.1 } },
+	],
+});
+
+const browser = await puppeteer.launch({
+	browser: "firefox",
+	executablePath: FIREFOX,
+	headless: true,
+	extraPrefsFirefox: { "intl.accept_languages": "ko-KR, ko" },
+});
+try {
+	const page = await browser.newPage();
+	page.on("console", (message) => {
+		if (["error", "warn"].includes(message.type()))
+			consoleErrors.push(`${message.type()}: ${message.text()}`);
+	});
+	page.on("pageerror", (error) => consoleErrors.push(`pageerror: ${error.message}`));
+	const has = (selector, text) =>
+		page
+			.waitForFunction(
+				(s, t) => [...document.querySelectorAll(s)].some((el) => el.textContent.includes(t)),
+				{ timeout: 6000, polling: 100 },
+				selector,
+				text,
+			)
+			.then(
+				() => true,
+				() => false,
+			);
+	const gone = (selector, text) =>
+		page
+			.waitForFunction(
+				(s, t) => ![...document.querySelectorAll(s)].some((el) => el.textContent.includes(t)),
+				{ timeout: 6000, polling: 100 },
+				selector,
+				text,
+			)
+			.then(
+				() => true,
+				() => false,
+			);
+	const clickMenuItem = async (pattern) => {
+		await sleep(300);
+		for (const item of await page.$$("[role=menuitem]")) {
+			if (pattern.test(await item.evaluate((el) => el.textContent))) return item.click();
+		}
+		throw new Error(`No menu item matches ${pattern}`);
+	};
+
+	await page.setViewport({ width: 1440, height: 900 });
+	const response = await page.goto(`${base}/`);
+	const policy = response.headers()["content-security-policy"] ?? "";
+	check(
+		"the server sends the page with a content security policy",
+		policy.includes("default-src 'self'"),
+	);
+	check("the list shows the workbook", await has("main a", "전기차 배터리 시장 조사"));
+
+	await page.click(`a[href="/w/${encodeURIComponent(id)}"]`);
+	check(
+		"the grid shows the rows",
+		(await has(".rdg-row", "LG에너지솔루션")) && (await has(".rdg-row", "CATL")),
+	);
+	check(
+		"the connection is live before any new change",
+		await has("header [role=status]", "실시간"),
+	);
+	check("the info area renders Markdown", await has("h2", "목표"));
+	check("the timeline shows the agent's reason", await has("aside li", "1차 조사 결과 입력"));
+	const layout = await page.evaluate(() => {
+		const aside = document.querySelector("aside")?.getBoundingClientRect();
+		const grid = document.querySelector(".rdg")?.getBoundingClientRect();
+		return aside && grid
+			? { asideLeft: aside.left, gridLeft: grid.left, gridRight: grid.right }
+			: null;
+	});
+	check(
+		"on a wide window the table is on the left and the timeline on the right",
+		layout !== null &&
+			layout.gridLeft < layout.asideLeft &&
+			layout.gridRight <= layout.asideLeft + 1,
+		JSON.stringify(layout),
+	);
+
+	// The agent writes while the page is open.
+	await call("write_rows", {
+		workbook: id,
+		sheet: "제조사",
+		reason: "삼성SDI 추가 및 CATL 매출 정정",
+		rows: [
+			{ cells: { 회사: "삼성SDI", 국가: "한국", 매출: 22.7 } },
+			{ id: "r2", cells: { 매출: 80.1 } },
+		],
+	});
+	check("a row that the agent adds appears without a reload", await has(".rdg-row", "삼성SDI"));
+	check("a cell that the agent updates shows the new value", await has(".rdg-row", "80.1"));
+	const flashed = await page.waitForSelector(".cell-flash", { timeout: 1500 }).then(
+		() => true,
+		() => false,
+	);
+	check("cells that the agent touched flash", flashed);
+	check(
+		"the timeline shows the new reason",
+		await has("aside li", "삼성SDI 추가 및 CATL 매출 정정"),
+	);
+
+	// The person edits a cell in the page.
+	const cell = await page.evaluateHandle(() =>
+		[...document.querySelectorAll(".rdg-row")]
+			.find((row) => row.textContent.includes("파나소닉"))
+			.querySelector('[role="gridcell"][aria-colindex="4"]'),
+	);
+	await cell.click({ count: 2 });
+	await page.keyboard.down("Control");
+	await page.keyboard.press("a");
+	await page.keyboard.up("Control");
+	await page.keyboard.type("9.5");
+	await page.keyboard.press("Enter");
+	check("an edit in the page is saved", await has(".rdg-row", "9.5"));
+	check(
+		"the person's edit appears in the timeline with a summary",
+		await has("aside ol > li:first-child", "9.1 → 9.5"),
+	);
+	const changes = await call("get_changes", { workbook: id, since_rev: 3 });
+	check(
+		"the agent sees the person's edit in get_changes",
+		/user owner .*매출: 9.1 → 9.5/.test(changes),
+	);
+
+	// The person writes a description for their own edit.
+	await (await page.$("aside ol > li:first-child button[aria-haspopup]")).click();
+	await clickMenuItem(/설명 편집/);
+	await page.waitForSelector("aside li textarea");
+	await page.keyboard.type("파나소닉 IR 자료 기준으로 정정");
+	await page.keyboard.press("Tab");
+	await page.keyboard.press("Tab");
+	await page.keyboard.press("Enter");
+	check(
+		"the edited description shows on the entry",
+		await has("aside ol > li:first-child", "파나소닉 IR 자료 기준으로 정정"),
+	);
+	const listed = await page.$$eval("aside ol > li", (items) =>
+		items.some((li) => li.textContent.includes("설명을 수정")),
+	);
+	check("the description edit is not a timeline entry of its own", !listed);
+
+	// The row with a body.
+	await page.click('button[aria-label="\\"LG에너지솔루션\\" 열기"]');
+	check(
+		"the row detail renders the body",
+		(await has("aside", "LG에너지솔루션 요약")) && (await has("aside td", "폴란드")),
+	);
+	const unsafe = await page.evaluate(() => ({
+		scripts: document.querySelectorAll("aside script").length,
+		images: document.querySelectorAll("aside img").length,
+		rel: document.querySelector('aside a[href="https://example.com/report"]')?.rel ?? "",
+	}));
+	check(
+		"the body renders no script and no image, and its link carries noreferrer",
+		unsafe.scripts === 0 && unsafe.images === 0 && unsafe.rel.includes("noreferrer"),
+		JSON.stringify(unsafe),
+	);
+	await page.click('aside button[aria-label="타임라인으로 돌아가기"]');
+
+	// Restore the revision that the first agent write produced.
+	const target = await page.evaluateHandle(() =>
+		[...document.querySelectorAll("aside ol > li")].find((li) =>
+			li.textContent.includes("1차 조사 결과 입력"),
+		),
+	);
+	await (await target.$("button[aria-haspopup]")).click();
+	await clickMenuItem(/복원/);
+	check(
+		"the restore dialog says that history is kept",
+		await has("[role=alertdialog]", "기록은 그대로"),
+	);
+	for (const button of await page.$$("[role=alertdialog] button")) {
+		if (/^복원$/.test(await button.evaluate((el) => el.textContent))) {
+			await button.click();
+			break;
+		}
+	}
+	check(
+		"after the restore the table is back at that revision",
+		(await gone(".rdg-row", "삼성SDI")) &&
+			(await has(".rdg-row", "76.2")) &&
+			(await has(".rdg-row", "9.1")),
+	);
+	check(
+		"the restore is the newest timeline entry",
+		await has("aside ol > li:first-child", "버전으로 복원했습니다"),
+	);
+	check(
+		"the earlier entries are still listed",
+		await has("aside li", "삼성SDI 추가 및 CATL 매출 정정"),
+	);
+
+	// Export.
+	// A Radix menu opens on a pointer event, so this must be a real click.
+	const exportButton = await page.evaluateHandle(() =>
+		[...document.querySelectorAll("header button")].find((b) => b.textContent.includes("내보내기")),
+	);
+	await exportButton.click();
+	await sleep(300);
+	const hrefs = await page.$$eval("[role=menu] a", (links) =>
+		links.map((link) => link.getAttribute("href")),
+	);
+	const statuses = await Promise.all(
+		hrefs.map((href) => fetch(`${base}${href}`).then((r) => r.status)),
+	);
+	check(
+		"the export menu offers XLSX and CSV, and both download",
+		hrefs.some((h) => h.endsWith("/export.xlsx")) &&
+			hrefs.some((h) => h.endsWith("/export.csv")) &&
+			statuses.every((s) => s === 200),
+		`${hrefs.join(" ")} ${statuses.join(",")}`,
+	);
+	await page.keyboard.press("Escape");
+
+	await page.setViewport({ width: 1000, height: 800 });
+	await sleep(400);
+	const narrow = await page.evaluate(() => {
+		const aside = document.querySelector("aside");
+		return aside === null || aside.closest("[role=dialog]") !== null;
+	});
+	check("on a narrow window the panel is not a fixed column", narrow);
+	check(
+		"the browser reported no error or warning",
+		consoleErrors.length === 0,
+		consoleErrors.slice(0, 3).join(" | "),
+	);
+} finally {
+	await browser.close();
+	const state = await fetch(`${base}/api/workbooks/${encodeURIComponent(id)}`).then((r) =>
+		r.json(),
+	);
+	await mcp.close();
+	server.kill("SIGTERM");
+	await sleep(300);
+	const dir = join(dataDir, "workbooks", id);
+	const csv = readFileSync(join(dir, "sheets", readdirSync(join(dir, "sheets"))[0]), "utf8");
+	const lines = readFileSync(join(dir, "changes.jsonl"), "utf8").trim().split("\n").length;
+	check(
+		"the sheet CSV on disk holds the restored rows",
+		csv.includes("CATL,중국,76.2") && !csv.includes("삼성SDI"),
+	);
+	check(
+		"changes.jsonl has one line per revision",
+		lines === state.rev,
+		`${lines} lines, rev ${state.rev}`,
+	);
+	rmSync(dataDir, { recursive: true, force: true });
+}
+
+console.log(results.join("\n"));
+const failed = results.filter((line) => line.startsWith("FAIL")).length;
+console.log(`${results.length - failed} of ${results.length} checks passed`);
+process.exit(failed === 0 ? 0 : 1);

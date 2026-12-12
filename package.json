@@ -15,12 +15,14 @@
 		"start": "node apps/server/dist/cli.mjs",
 		"test": "vitest run",
 		"check": "biome check . && npm run typecheck --workspaces",
-		"fix": "biome check --write ."
+		"fix": "biome check --write .",
+		"e2e": "node e2e/run.mjs"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.11",
 		"@types/node": "24.19.5",
 		"concurrently": "10.1.0",
+		"puppeteer-core": "26.1.0",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"
 	}

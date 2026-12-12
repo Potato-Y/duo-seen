@@ -369,6 +369,19 @@ describe("responses", () => {
 		expect(response.headers.get("x-content-type-options")).toBe("nosniff");
 	});
 
+	it("export a workbook as XLSX without document metadata", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		await addRow(server, id, "Acme");
+		const response = await api(server, `/api/workbooks/${id}/export.xlsx`);
+		expect(response.status).toBe(200);
+		// A zip stores its file names as plain text. `docProps/` would hold an author and an app name.
+		const zip = Buffer.from(await response.arrayBuffer()).toString("latin1");
+		expect(zip.startsWith("PK")).toBe(true);
+		expect(zip).toContain("xl/worksheets/sheet1.xml");
+		expect(zip).not.toContain("docProps");
+	});
+
 	it("export a sheet as CSV without row ids and with formula text marked", async () => {
 		const server = await start();
 		const id = await createWorkbook(server);

@@ -5,3 +5,4 @@ coverage/
 .data/
 .audit/
 .DS_Store
+apps/server/README.md
