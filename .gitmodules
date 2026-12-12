@@ -1,0 +1,3 @@
+[submodule ".agents/docs/adr"]
+	path = .agents/docs/adr
+	url = git@github.com:Potato-Y/duo-seen-adr.git
