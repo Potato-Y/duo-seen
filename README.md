@@ -35,6 +35,8 @@ npm start
 
 ### With Docker
 
+The image is not on `ghcr.io` until the first release. Until then, build it from source with `docker build -t duo-seen .` and use `duo-seen` as the image name below.
+
 ```sh
 docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data ghcr.io/potato-y/duo-seen
 ```
@@ -66,7 +68,7 @@ Each workbook is a folder under `~/duo-seen/workbooks/`.
 | `changes.jsonl` | Every change, one JSON object per line, with who made it and why. This file is the source of truth. |
 | `workbook.json` | The title, the sheets, and their columns. |
 | `info.md` | The info area. |
-| `sheets/*.csv` | One CSV per sheet. It opens in Excel. |
+| `sheets/*.csv` | One CSV per sheet, with the exact text of every cell. |
 | `bodies/` | One JSON file per row body. |
 
 The server rewrites every file except `changes.jsonl` after each change. Edit those files and the server overwrites your edit. To back up a workbook, copy its folder. A deleted workbook moves to `~/duo-seen/trash/`.
@@ -86,7 +88,9 @@ The server rewrites every file except `changes.jsonl` after each change. Edit th
 - By default the server accepts connections from your own PC only, and it rejects requests that a web page in your browser tries to send to it.
 - On a PC that several people log in to, any of them can reach the server. Start it with `--require-token` in that case.
 - Do not expose the port to the internet. v1 has no user accounts and no guest access.
-- An agent can write anything into a cell or a body, including text that it copied from a web page. A body cannot run scripts, and the CSV export marks cells that a spreadsheet program would run as formulas.
+- An agent can write anything into a cell or a body, including text that it copied from a web page. A body cannot run scripts. The CSV and XLSX that you download with **Export** are safe to open in a spreadsheet program: a cell that looks like a formula stays text.
+- The CSV files in the data folder hold exact text, so a cell that starts with `=` would run as a formula in Excel. Open those files in Excel only when you trust what your agents wrote, or use **Export**.
+- The reason that an agent must give is enforced on MCP. A program on your PC that calls the HTTP API directly is treated as you.
 
 ## Limits of v1
 

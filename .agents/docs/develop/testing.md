@@ -32,7 +32,7 @@ Tests run with Vitest. `npm test` runs every package.
 ## Web tests
 
 - Test the pure parts with Vitest: the store that applies changes, the cell formatters, the timeline summaries in both languages.
-- Check a UI change in a real browser before you call it done. `workflow.md` describes the manual check.
+- Check a UI change in a real browser before you call it done: `npm run build`, then `npm run e2e`. `workflow.md` describes the check.
 
 ## When you add an operation kind
 

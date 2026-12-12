@@ -8,7 +8,7 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 - A result is one text block. Do not add `structuredContent`.
 - Address a sheet by name or id, a column by name, and a select option by name. Address a row by id.
 - Every write tool requires `reason` and rejects an empty one. One call writes one change.
-- With default arguments, a result stays under about 8,000 tokens. `read_rows` and `get_changes` stop at 6,000 estimated tokens and say how to continue. The estimate counts one token per non-ASCII character, because Korean text costs about that.
+- With default arguments, a result stays under about 8,000 tokens. `read_body` is the exception: it returns one whole body, which `validateBody` limits to 60,000 characters of JSON. `read_rows` and `get_changes` stop at 6,000 estimated tokens and say how to continue. The estimate counts one token per non-ASCII character, because Korean text costs about that.
 - Mark each read tool with `readOnlyHint: true`. Mark `delete_rows` with `destructiveHint: true`.
 - Keep each tool description under 60 words. Say what the tool returns and when to use it.
 - The server has at most 12 tools.

@@ -15,6 +15,7 @@ Dockerfile
 packages/core/            @duo-seen/core
 apps/server/              duo-seen (published)
 apps/web/                 @duo-seen/web
+e2e/run.mjs               the browser check of the built app
 ```
 
 ## `packages/core/src`

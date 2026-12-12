@@ -66,9 +66,10 @@ Repository root에서 실행합니다.
 | `npm run check` | Biome과 TypeScript compiler로 검사합니다. |
 | `npm test` | 모든 test를 실행합니다. |
 | `npm run build` | 배포용으로 build합니다. |
+| `npm run e2e` | build된 앱을 Firefox로 실행하여, MCP로 수정한 내용이 화면에 반영되는지 검증합니다. |
 
 ## 작업 완료 기준
 
 1. `npm run check`와 `npm test`가 통과해야 합니다.
-2. 변경한 동작을 실제로 실행하여 확인해야 합니다. 서버를 변경했다면 실행 중인 서버에 route나 MCP tool을 호출하고, 웹을 변경했다면 브라우저에서 해당 기능을 사용합니다.
+2. 변경한 동작을 실제로 실행하여 확인해야 합니다. 서버를 변경했다면 실행 중인 서버에 route나 MCP tool을 호출하고, 웹을 변경했다면 `npm run build`와 `npm run e2e`를 실행합니다.
 3. Commit message는 Conventional Commits 형식(`type(scope): description`)으로 작성하며, description과 body는 한국어로 작성합니다. AI co-author나 model 정보는 포함하지 않습니다.

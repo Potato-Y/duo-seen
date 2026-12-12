@@ -19,22 +19,24 @@ Run these from the repository root.
 | `npm run build` | Builds the web client, then bundles the server with core and every dependency into `apps/server/dist/cli.mjs`, and copies the web build to `apps/server/dist/public`. |
 | `npm start` | Runs the built server. |
 | `npm test` | Runs every test. |
+| `npm run e2e` | Runs `e2e/run.mjs`: the built app in Firefox, with an agent writing over MCP. Run `npm run build` first. |
 | `npm run check` | Runs Biome and the TypeScript compiler on every package. |
 | `npm run fix` | Applies Biome's safe fixes and formatting. |
 
 ## Before you call a task done
 
 1. `npm run check` and `npm test` pass.
-2. You ran the changed behavior for real. For a server change, call the route or the MCP tool on a running server. For a web change, open the page and use the feature.
+2. You ran the changed behavior for real. For a server change, call the route or the MCP tool on a running server. For a web change, run `npm run build` and `npm run e2e`, and add a check to `e2e/run.mjs` for what you changed.
 3. The documents in this folder are still true. Fix them in the same commit.
 4. A change that matches "When to write an ADR" in `../adr/README.md` has its ADR.
 
-## Manual check of the web client
+## The browser check
 
-1. Run `npm run dev` and open a workbook in the browser.
-2. From a second terminal, write a row through MCP or `curl`. The row must appear in the open page without a reload.
-3. Edit a cell in the page. The timeline must show the edit.
-4. Restore an earlier revision from the timeline. The table must return to that state.
+`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the export links, the layout at two widths, and that the browser reports no error.
+
+- It needs Firefox. Set `DUO_SEEN_E2E_BROWSER` to the binary when it is not at `/usr/bin/firefox`.
+- It tests `apps/server/dist`, not the source. Build first.
+- CI does not run it yet.
 
 ## Commits
 
