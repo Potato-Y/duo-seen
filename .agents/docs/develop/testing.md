@@ -37,5 +37,5 @@ Tests run with Vitest. `npm test` runs every package.
 ## When you add an operation kind
 
 1. Append lines that use the new kind to the fixture log. Do not edit existing lines.
-2. Regenerate the expected state with `npm run fixtures -w @duo-seen/core` and review the diff. Only new content may appear.
-3. Add the kind to the generator that the restore test uses.
+2. Regenerate the expected state with `npx vitest run -u packages/core/src/replay.test.ts` and review the diff of `log-v1.expected.json`. Only new content may appear.
+3. Add a step that uses the kind to `buildScenario` in `packages/core/src/fixtures/scenario.ts`. The restore test runs on that history.

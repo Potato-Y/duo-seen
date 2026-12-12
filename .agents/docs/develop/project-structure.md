@@ -26,12 +26,14 @@ One file per concept. No subfolders until a concept needs more than three files.
 | `model.ts` | `Workbook`, `Sheet`, `Column`, `Row`, `CellValue`, `Actor`, id types. |
 | `ops.ts` | `Op`, `OpInput`, `Change`, and their zod schemas. |
 | `apply.ts` | `applyChange`, `replay`. |
-| `prepare.ts` | `prepare`: `OpInput[]` to `Op[]`. |
+| `prepare.ts` | `prepare`, `prepareCreate`, `prepareRestore`: what a client sent, as explicit `Op[]`. |
 | `diff.ts` | `diff`: the operations that turn one workbook into another. Used by restore. |
-| `column-types.ts` | The registry: one entry per column type with `parse` and `format`. |
+| `column-types.ts` | `parseCell` and `formatCell`: one `switch` case per column type in each. |
 | `csv.ts` | `toCsv`, `sheetToCsv`. |
 | `body.ts` | The body catalog, `validateBody`, `describeBodyCatalog`. |
 | `summary.ts` | `summarizeChange`: a change as short text, given message templates. |
+| `names.ts` | `collectNames`: the display names that a change records. `rowLabel`. |
+| `ids.ts` | `slugify`, `workbookIdFrom`. |
 | `access.ts` | `Role`, `Action`, `can`. |
 | `errors.ts` | `DomainError` and its codes. |
 | `index.ts` | The public API of the package. |
@@ -74,7 +76,7 @@ Folders follow features.
 
 | You are adding | Put it in |
 | --- | --- |
-| A column type | One entry in `packages/core/src/column-types.ts`, one renderer and one editor in `apps/web/src/features/grid/`. |
+| A column type | `COLUMN_TYPES` in `model.ts`, one case in `parseCell` and one in `formatCell`, one renderer and one editor in `apps/web/src/features/grid/`. |
 | An operation kind | `ops.ts`, `apply.ts`, `prepare.ts`, `diff.ts`, `summary.ts`, the fixture log, and `data-format.md`. |
 | A body component | The catalog in `packages/core/src/body.ts` and the component in `apps/web/src/features/row-detail/`. |
 | An HTTP route | `apps/server/src/http/`, a function in `service/`, and `http-api.md`. |

@@ -65,7 +65,7 @@ Each line of `changes.jsonl` is one JSON object.
 | `actor` | `kind` is `user`, `agent`, or `guest`. `name` is a label. |
 | `reason` | Why. A string that is not empty for an agent. `null` when a person gave none. |
 | `ops` | The operations, applied in order. |
-| `names` | The display name, at the time of the change, of every id that `ops` mention. |
+| `names` | The display name, at the time of the change, of every id that `ops` mention. The name of a select option has the key `<column-id>/<option-id>`. |
 | `restore` | Present on a restore. The revision that was restored. |
 
 ## Operation kinds
@@ -74,13 +74,13 @@ Each line of `changes.jsonl` is one JSON object.
 
 | `op` | Fields | Effect |
 | --- | --- | --- |
-| `workbook.create` | `title` | Creates the workbook. Always the only operation of revision 1. |
+| `workbook.create` | `title` | Creates the workbook. Always the first operation of revision 1, and valid nowhere else. |
 | `workbook.update` | `set: { title?, info? }`, `prev: { title? }` | Sets the title or the info text. |
 | `sheet.add` | `sheet: { id, name }`, `after` | Adds an empty sheet. |
 | `sheet.update` | `sheetId`, `set: { name }`, `prev: { name }` | Renames a sheet. |
 | `sheet.delete` | `sheetId` | Removes a sheet with its rows and bodies. |
 | `column.add` | `sheetId`, `column: { id, name, type, options? }`, `after` | Adds a column. Existing rows get an empty cell. |
-| `column.update` | `sheetId`, `columnId`, `set: { name?, type?, options? }`, `prev` with the same keys | Changes a column. It does not touch cells. |
+| `column.update` | `sheetId`, `columnId`, `set: { name?, type?, options? }`, `prev` with the same keys | Changes a column. It does not touch cells. A column whose new type is not `select` or `multi_select` loses its options. |
 | `column.delete` | `sheetId`, `columnId` | Removes a column and its cells. |
 | `row.add` | `sheetId`, `row: { id, cells }`, `after` | Adds a row. |
 | `row.update` | `sheetId`, `rowId`, `set`, `prev` | Sets or clears cells of one row. |
@@ -94,7 +94,7 @@ Each line of `changes.jsonl` is one JSON object.
 - Never change what a released operation kind does. Add a new kind.
 - `applyChange` throws on an operation that does not fit the state, such as an unknown id. It never guesses.
 - A new field on an operation must be optional, and its absence must mean the old behavior.
-- `packages/core/src/fixtures/` holds a log that uses every operation kind, with the state that it must produce. Add to it when you add a kind. Never edit the existing lines.
+- `packages/core/src/fixtures/log-v1.jsonl` is a log that uses every operation kind, and `log-v1.expected.json` is the state that it must produce. Append to the log when you add a kind. Never edit the existing lines.
 
 ## Loading and recovery
 

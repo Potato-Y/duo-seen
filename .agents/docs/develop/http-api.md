@@ -22,12 +22,12 @@ This is the reference for the routes that the web client uses. The server serves
 | Method and path | Body | Returns |
 | --- | --- | --- |
 | `GET /api/workbooks` | | `WorkbookSummary[]`: `id`, `title`, `rev`, `updatedAt`, and per sheet `id`, `name`, `rows`. |
-| `POST /api/workbooks` | `{ title }` | The new `Workbook`. It has one sheet with one text column. |
+| `POST /api/workbooks` | `{ title }` | 201 and the new `Workbook`. It has one sheet with one text column. |
 | `GET /api/workbooks/:id` | | The full `Workbook`, bodies included. |
 | `DELETE /api/workbooks/:id` | | 204. The folder moves to `trash/`. |
-| `POST /api/workbooks/:id/changes` | `{ inputs: OpInput[], reason?: string }` | The `Change` that was written. |
+| `POST /api/workbooks/:id/changes` | `{ inputs: OpInput[], reason?: string }` | `{ change }`: the `Change` that was written, or `null` when the inputs changed nothing. |
 | `GET /api/workbooks/:id/changes?before=<rev>&limit=<n>` | | `Change[]`, newest first, with `rev` below `before`. `limit` defaults to 50 and is at most 200. |
-| `POST /api/workbooks/:id/restore` | `{ rev }` | The `Change` that restored revision `rev`. 409 when nothing differs. |
+| `POST /api/workbooks/:id/restore` | `{ rev }` | `{ change }`: the `Change` that restored revision `rev`. 409 when nothing differs. |
 | `GET /api/workbooks/:id/events?since=<rev>` | | A Server-Sent Events stream. |
 | `GET /api/workbooks/:id/export.xlsx` | | The workbook as XLSX, one worksheet per sheet. No bodies. |
 | `GET /api/workbooks/:id/sheets/:sheetId/export.csv` | | One sheet as CSV, without the `_id` column. No bodies. |
@@ -40,7 +40,7 @@ This is the reference for the routes that the web client uses. The server serves
 | `op` | Fields |
 | --- | --- |
 | `workbook.update` | `title?`, `info?` |
-| `sheet.add` | `name`, `after?` |
+| `sheet.add` | `name`, `columns?: { name, type, options? }[]`, `after?` |
 | `sheet.update` | `sheetId`, `name` |
 | `sheet.delete` | `sheetId` |
 | `column.add` | `sheetId`, `name`, `type`, `options?: string[]`, `after?` |
@@ -56,7 +56,9 @@ This is the reference for the routes that the web client uses. The server serves
 - `cells` maps a column id to a cell input. `null` clears the cell.
 - A cell input is the value in state or text that the column type can parse. A `select` cell takes an option name. A `multi_select` cell takes an array of option names. A name that the column does not have yet becomes a new option.
 - `column.update` with `options` gives the full list. An entry with an `id` keeps or renames that option. An entry without an `id` is new. An option that is missing from the list is removed, and `prepare` clears it from every cell.
-- `column.update` with `type` converts each cell through its text form. A cell that the new type cannot parse becomes empty.
+- `column.update` with `type` converts each cell through its text form. A cell that the new type cannot parse becomes empty. Between `select` and `multi_select`, a cell keeps its options, and a `select` cell keeps the first one.
+- A name is unique among its siblings without regard to case. A column name cannot start with `_`.
+- A duplicate name gives `conflict`. An unknown id gives `not_found`. Any other bad input gives `invalid_input`.
 - `change.annotate` is allowed only for a change whose actor is a `user`.
 
 ## The event stream

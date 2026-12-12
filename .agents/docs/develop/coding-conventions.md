@@ -5,11 +5,13 @@ Biome enforces formatting, import order, and the import boundaries in `project-s
 ## TypeScript
 
 - Compile with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`.
+- Use only syntax that Node.js can strip: no `enum`, no parameter properties, no `namespace`. Node.js runs the server source directly in development.
+- Write a relative import with its `.ts` or `.tsx` extension. Mark a type-only import with `type`.
 - Do not use `any`, `as` casts, or non-null `!`. Parse the value or narrow the type. A cast is allowed only in a test or directly after a runtime check, with a comment that names the check.
 - Model a set of alternatives as a discriminated union with a `type`, `kind`, or `op` field. Handle it with `switch` and an exhaustive `never` check in `default`.
 - Give ids their own types (`SheetId`, `ColumnId`, `RowId`, `OptionId`, `WorkbookId`). Never pass a bare `string` where an id is expected.
 - Derive a type from its zod schema with `z.infer`. Do not write the type a second time by hand.
-- Treat state as immutable. Declare fields `readonly` and return a new object. `applyChange` must leave untouched sheets identical by reference, because the snapshot writer and React both rely on it.
+- Treat state as immutable. Never assign to a field of a workbook, a sheet, a row, or a change. Return a new object. `applyChange` must leave untouched sheets identical by reference, because the snapshot writer and React both rely on it.
 - Keep dates as ISO 8601 strings in state and in files. Create a `Date` only at the point of formatting or export.
 - Export named symbols. Do not use default exports.
 - Import a package through its entry point: `@duo-seen/core`, never `@duo-seen/core/src/...`.
