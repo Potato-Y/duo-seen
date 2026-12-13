@@ -21,7 +21,10 @@ Tests run with Vitest. `npm test` runs every package.
 | CSV | A field with a comma, a quote, a line break, or Korean text survives a round trip through an independent CSV parser. |
 | Body | `validateBody` rejects a self-referencing element, a missing child, an unknown component, an undeclared prop, and a `javascript:` URL. |
 | Storage | A workbook written by one server instance loads in a new instance with the same state. A torn last line is dropped. A second server on the same data directory fails to start. |
-| HTTP and MCP | A write through MCP appears on the event stream and in `GET /api/workbooks/:id`. A write without a reason through MCP fails. A request with a foreign `Origin` gets 403. |
+| HTTP and MCP | A write through MCP appears on the event stream and in `GET /api/workbooks/:id`. A write without a reason through MCP fails. Every MCP tool is called at least once. |
+| Guard | A foreign `Origin` and a foreign `Host` get 403. A body that is not JSON gets 415. With `--require-token`, a request without the token gets 401, and the bearer header, the query parameter, and the cookie each pass. |
+| Export | The CSV and the XLSX hold the cells and no body text. The XLSX has no `docProps`. |
+| Body renderer | One body with every catalog component renders its content, without a script or an image. |
 
 ## Server tests
 

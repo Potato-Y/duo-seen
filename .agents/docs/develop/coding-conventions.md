@@ -20,6 +20,7 @@ Biome enforces formatting, import order, and the import boundaries in `project-s
 ## Boundaries
 
 - Parse every external input with a zod schema at the place where it enters: an HTTP body, an MCP tool argument, a CLI flag, an environment variable, a line of `changes.jsonl`.
+- `WorkbookService` is the boundary for a title and for `OpInput[]`: it parses them with the schemas from core, so HTTP and MCP cannot differ. A route or a tool parses only its own envelope.
 - After the boundary, trust the types. Do not validate the same value again.
 - Keep `packages/core` pure. A function there takes values and returns values. It does not read the clock: the caller passes `ts`.
 - Keep a route or a tool handler thin: parse, call one service function, format the result.

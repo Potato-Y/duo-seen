@@ -61,6 +61,8 @@ Every action resolves a sheet or column name against the workbook as it was befo
 
 ## `get_changes`
 
+Without `since_rev`, the result starts with a line that says from which `rev` it lists, when earlier changes exist.
+
 The description of a change is the text that a person wrote for it later, or else its reason. A change that only edits a description is not listed. A reason longer than 300 characters is cut.
 
 ## `write_rows`
