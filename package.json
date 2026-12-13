@@ -16,7 +16,8 @@
 		"test": "vitest run",
 		"check": "biome check . && npm run typecheck --workspaces",
 		"fix": "biome check --write .",
-		"e2e": "node e2e/run.mjs"
+		"e2e": "node e2e/run.mjs",
+		"e2e:drag": "node e2e/drag.mjs"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.11",
