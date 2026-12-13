@@ -54,4 +54,4 @@ A read uses the state in memory. It does not touch the disk or the queue.
 
 ## What v1 does not have
 
-Formulas, row reordering, manual sort order, single-change undo, a read-only view of an old revision, import from CSV or XLSX, guest links, a stdio MCP transport, and moving workbooks through MCP. Each is possible without a format change.
+Formulas, sorting by a column, single-change undo, a read-only view of an old revision, import from CSV or XLSX, guest links, a stdio MCP transport, and moving workbooks through MCP. Each is possible without a format change.

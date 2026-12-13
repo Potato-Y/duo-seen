@@ -60,6 +60,7 @@ This is the reference for the routes that the web client uses. The server serves
 | `row.add` | `sheetId`, `cells?`, `body?`, `after?` |
 | `row.update` | `sheetId`, `rowId`, `cells` |
 | `row.delete` | `sheetId`, `rowId` |
+| `row.move` | `sheetId`, `rowId`, `after` |
 | `body.set` | `sheetId`, `rowId`, `body` |
 | `change.annotate` | `rev`, `reason` |
 

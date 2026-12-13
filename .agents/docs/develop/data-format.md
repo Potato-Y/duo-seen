@@ -92,6 +92,7 @@ Each line of `changes.jsonl` is one JSON object.
 | `row.add` | `sheetId`, `row: { id, cells }`, `after` | Adds a row. |
 | `row.update` | `sheetId`, `rowId`, `set`, `prev` | Sets or clears cells of one row. |
 | `row.delete` | `sheetId`, `rowId` | Removes a row and its body. |
+| `row.move` | `sheetId`, `rowId`, `after` | Moves a row to follow another row, or to the front. |
 | `body.set` | `sheetId`, `rowId`, `body` | Sets the body of a row, or removes it when `body` is `null`. |
 | `change.annotate` | `rev`, `reason` | Replaces the description shown for an earlier change. |
 

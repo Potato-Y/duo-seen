@@ -73,7 +73,7 @@ The description of a change is the text that a person wrote for it later, or els
 
 ## `write_rows`
 
-`rows` is an array of `{ id?, cells, body? }`. An entry with an `id` updates that row and leaves unnamed columns unchanged. An entry without an `id` adds a row at the end. In `cells`, a key is a column name and `null` clears the cell.
+`rows` is an array of `{ id?, cells?, body?, after? }`. An entry with an `id` updates that row and leaves unnamed columns unchanged. An entry without an `id` adds a row at the end. In `cells`, a key is a column name and `null` clears the cell. `after` puts the row after the row with that id, or first when it is `null`. It must name a row that exists before the call. An entry with only `id` and `after` moves a row.
 
 ## The agent name
 
