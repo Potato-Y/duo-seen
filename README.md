@@ -99,3 +99,7 @@ No formulas, no row or column reordering, no undo of a single change, no import 
 ## Develop
 
 See [`AGENTS.md`](AGENTS.md) and [`.agents/docs/develop/`](.agents/docs/develop/README.md). The reasons behind the design are in the ADRs under `.agents/docs/adr/`.
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).

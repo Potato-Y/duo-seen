@@ -6,3 +6,4 @@ coverage/
 .audit/
 .DS_Store
 apps/server/README.md
+apps/server/LICENSE
