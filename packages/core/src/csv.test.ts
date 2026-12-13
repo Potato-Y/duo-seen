@@ -76,3 +76,16 @@ test("the export guard marks free text that a spreadsheet would run as a formula
 		"-5",
 	]);
 });
+
+test("the export guard also marks a column name that looks like a formula", () => {
+	const log = startLog("Header", [
+		{ op: "sheet.add", name: "S", columns: [{ name: "=HYPERLINK(1)", type: "text" }] },
+	]);
+	const sheet = sheetOf(log.state.sheets);
+	expect(parse(sheetToCsv(sheet, { rowIds: false, guardFormulas: true }))).toEqual([
+		["'=HYPERLINK(1)"],
+	]);
+	expect(parse(sheetToCsv(sheet, { rowIds: true, guardFormulas: false }))).toEqual([
+		["_id", "=HYPERLINK(1)"],
+	]);
+});

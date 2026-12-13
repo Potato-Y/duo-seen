@@ -27,12 +27,14 @@ export type SheetCsvOptions = {
 };
 
 export function sheetToRecords(sheet: Sheet, options: SheetCsvOptions): string[][] {
-	const header = sheet.columns.map((column) => column.name);
+	const guarded = (text: string) =>
+		options.guardFormulas && FORMULA_START.test(text) ? `'${text}` : text;
+	// A column name is free text as well.
+	const header = sheet.columns.map((column) => guarded(column.name));
 	const records = sheet.rows.map((row) => {
 		const cells = sheet.columns.map((column) => {
 			const text = formatCell(row.cells[column.id], column);
-			const guard = options.guardFormulas && FREE_TEXT.has(column.type) && FORMULA_START.test(text);
-			return guard ? `'${text}` : text;
+			return FREE_TEXT.has(column.type) ? guarded(text) : text;
 		});
 		return options.rowIds ? [row.id, ...cells] : cells;
 	});

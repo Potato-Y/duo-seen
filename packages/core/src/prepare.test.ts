@@ -219,3 +219,14 @@ test("a conversion to a select type allocates option ids that were never used", 
 	expect(first(log.state.sheets).columns[1]?.options).toEqual([{ id: "o3", name: "X" }]);
 	expect(log.state.next.option).toBe(4);
 });
+
+test("an option id cannot appear twice in the option list of a column", () => {
+	const log = sheetWith("select", ["A", "B"]);
+	const options = [
+		{ id: "o1", name: "A" },
+		{ id: "o1", name: "Copy" },
+	];
+	expect(
+		codeOf(() => write(log, [{ op: "column.update", sheetId: "s1", columnId: "c2", options }])),
+	).toBe("invalid_input");
+});

@@ -218,6 +218,9 @@ function resolveOptionList(
 			number += 1;
 			continue;
 		}
+		if (options.some((option) => option.id === entry.id)) {
+			throw invalid(`The option id "${entry.id}" is listed twice.`);
+		}
 		const kept = existing.find((option) => option.id === entry.id);
 		if (kept === undefined) {
 			throw notFound(
