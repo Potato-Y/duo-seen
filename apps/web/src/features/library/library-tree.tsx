@@ -2,6 +2,7 @@ import {
 	folderName,
 	folderNameProblem,
 	isInFolder,
+	MAX_TITLE_LENGTH,
 	parentFolder,
 	ROOT_FOLDER,
 	type WorkbookId,
@@ -27,6 +28,7 @@ import {
 	errorMessage,
 	moveFolder,
 	moveWorkbook,
+	postChanges,
 	type WorkbookSummary,
 } from "../../shared/api.ts";
 import { m } from "../../shared/messages.ts";
@@ -36,25 +38,38 @@ import { FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu } from "../../shared/ui/menu.tsx";
-import { PromptDialog } from "../../shared/ui/prompt-dialog.tsx";
 import { useStoredState } from "../../shared/use-stored-state.ts";
 import {
 	buildTree,
+	filterTree,
 	folderToMove,
+	freeFolderName,
 	moveTargets,
 	type TreeNode,
 	workbookToMove,
 } from "./build-tree.ts";
 import { reloadLibrary, useLibrary } from "./library-store.ts";
 import { MoveDialog } from "./move-dialog.tsx";
+import { NameBox } from "./name-box.tsx";
 
 type Movable =
 	| { readonly kind: "folder"; readonly path: string }
 	| { readonly kind: "workbook"; readonly workbook: WorkbookSummary };
 
-type Dialog =
+/** The one name in the tree that is a text box: a new item's draft row, or a rename. */
+type Editing =
+	| { readonly kind: "new-workbook"; readonly folder: string }
 	| { readonly kind: "new-folder"; readonly parent: string }
-	| { readonly kind: "rename"; readonly path: string }
+	| { readonly kind: "rename-workbook"; readonly id: WorkbookId }
+	| { readonly kind: "rename-folder"; readonly path: string };
+
+type Draft = Extract<Editing, { kind: "new-workbook" | "new-folder" }>;
+
+function draftFolder(draft: Draft): string {
+	return draft.kind === "new-workbook" ? draft.folder : draft.parent;
+}
+
+type Dialog =
 	| { readonly kind: "move"; readonly item: Movable }
 	| { readonly kind: "delete"; readonly workbook: WorkbookSummary };
 
@@ -70,6 +85,13 @@ function parseOpen(stored: unknown): readonly string[] {
 function childPath(parent: string, name: string): string {
 	return parent === ROOT_FOLDER ? name : `${parent}/${name}`;
 }
+
+function folderProblem(name: string): string | null {
+	const problem = folderNameProblem(name);
+	return problem === null ? null : m.folderNameProblems[problem];
+}
+
+const indent = (depth: number) => ({ paddingLeft: `${4 + depth * 14}px` });
 
 /** Runs one action of this page, shows its error, and loads the listing again either way. */
 async function run(action: () => Promise<unknown>): Promise<boolean> {
@@ -93,20 +115,35 @@ const ROOT_DROP_MARK =
 const ROW_MENU =
 	"size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
+type LibraryTreeProps = {
+	currentId?: WorkbookId;
+	/** Drawn at the left of the row of the create buttons. */
+	heading?: ReactNode;
+	/** Shows only what matches it, as `filterTree` says. */
+	query?: string;
+	/** Empties the query, so that a draft row is not filtered out. */
+	onClearQuery?: () => void;
+};
+
 /** The folders and workbooks of the library, on the home page and beside an open workbook. */
-export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
+export function LibraryTree({ currentId, heading, query = "", onClearQuery }: LibraryTreeProps) {
 	const library = useLibrary();
 	const tree = useMemo(() => (library === null ? null : buildTree(library)), [library]);
+	const shown = useMemo(() => (tree === null ? null : filterTree(tree, query)), [tree, query]);
+	const searching = query.trim() !== "";
 	const [openFolders, setOpenFolders] = useStoredState(OPEN_FOLDERS_KEY, parseOpen);
 	const [dialog, setDialog] = useState<Dialog | null>(null);
+	const [editing, setEditing] = useState<Editing | null>(null);
 	/** The workbook or the folder that this tree drags, and the folder under the pointer that takes the drop. */
 	const [dragging, setDragging] = useState<Movable | null>(null);
 	const [over, setOver] = useState<string | null>(null);
 	const currentFolder = library?.workbooks.find((workbook) => workbook.id === currentId)?.folder;
 
-	// The folders above the current workbook are always open.
+	// The folders above the current workbook are always open, and so is every folder of a search.
 	const isOpen = (path: string) =>
-		openFolders.includes(path) || (currentFolder !== undefined && isInFolder(currentFolder, path));
+		searching ||
+		openFolders.includes(path) ||
+		(currentFolder !== undefined && isInFolder(currentFolder, path));
 	const expand = (path: string) => {
 		if (path !== ROOT_FOLDER && !openFolders.includes(path)) setOpenFolders([...openFolders, path]);
 	};
@@ -131,16 +168,119 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 		return () => clearTimeout(timer);
 	}, [closedOver, openFolders, setOpenFolders]);
 
-	const newWorkbook = async (folder: string) => {
-		let id: WorkbookId | undefined;
-		const done = await run(async () => {
-			const workbook = await createWorkbook(
-				m.untitledWorkbook,
-				folder === ROOT_FOLDER ? undefined : folder,
+	const startDraft = (draft: Draft) => {
+		// A click on a create button saves the open draft first. The same button does not reopen it.
+		const open =
+			editing?.kind === "new-workbook" || editing?.kind === "new-folder" ? editing : null;
+		if (open?.kind === draft.kind && draftFolder(open) === draftFolder(draft)) return;
+		onClearQuery?.();
+		expand(draftFolder(draft));
+		setEditing(draft);
+	};
+
+	/** Sends the name typed in the box of `edit`. Resolves whether the box is done. */
+	const send = async (edit: Editing, name: string): Promise<boolean> => {
+		switch (edit.kind) {
+			case "new-workbook": {
+				let id: WorkbookId | undefined;
+				const done = await run(async () => {
+					const folder = edit.folder === ROOT_FOLDER ? undefined : edit.folder;
+					id = (await createWorkbook(name, folder)).id;
+				});
+				if (done && id !== undefined) navigate(workbookPath(id));
+				return done;
+			}
+			case "new-folder":
+				return run(() => createFolder(childPath(edit.parent, name)));
+			case "rename-workbook": {
+				const title = library?.workbooks.find((workbook) => workbook.id === edit.id)?.title;
+				if (name === title) return true;
+				return run(() => postChanges(edit.id, [{ op: "workbook.update", title: name }]));
+			}
+			case "rename-folder": {
+				if (name === folderName(edit.path)) return true;
+				const parent = parentFolder(edit.path);
+				const to = childPath(parent, name);
+				const done = await run(() => moveFolder(edit.path, to));
+				if (done) followMove(edit.path, to, parent);
+				return done;
+			}
+			default: {
+				const unknown: never = edit;
+				return unknown;
+			}
+		}
+	};
+	/** The text box of `edit`, in a row with the icons `lead`, indented by `depth`. */
+	const nameRow = (
+		edit: Editing,
+		depth: number,
+		lead: ReactNode,
+		label: string,
+		initial: string,
+	) => (
+		<div className={`${ROW} text-neutral-700`}>
+			<div className="flex min-w-0 flex-1 items-start gap-1.5 py-0.5 pr-1" style={indent(depth)}>
+				<span className="flex h-6 shrink-0 items-center gap-1.5">{lead}</span>
+				<NameBox
+					label={label}
+					initial={initial}
+					{...(edit.kind === "new-workbook" || edit.kind === "rename-workbook"
+						? { maxLength: MAX_TITLE_LENGTH }
+						: { problem: folderProblem })}
+					onCommit={async (name) => {
+						const done = await send(edit, name);
+						// Another box may have opened while this one was saving.
+						if (done) setEditing((now) => (now === edit ? null : now));
+						return done;
+					}}
+					onCancel={() => setEditing((now) => (now === edit ? null : now))}
+				/>
+			</div>
+		</div>
+	);
+	const workbookIcon = (current = false) => (
+		<>
+			<span className="w-3.5 shrink-0" aria-hidden />
+			<FileSpreadsheet
+				size={14}
+				className={`shrink-0 ${current ? "text-blue-600" : "text-neutral-400"}`}
+				aria-hidden
+			/>
+		</>
+	);
+	const folderIcon = (open: boolean) => (
+		<>
+			<ChevronRight
+				size={14}
+				className={`shrink-0 text-neutral-400 transition-transform ${open ? "rotate-90" : ""}`}
+				aria-hidden
+			/>
+			{open ? (
+				<FolderOpen size={14} className="shrink-0 text-neutral-500" aria-hidden />
+			) : (
+				<Folder size={14} className="shrink-0 text-neutral-500" aria-hidden />
+			)}
+		</>
+	);
+	/** The draft row of a new item in `folder`, which shows as its first child. */
+	const draftIn = (folder: string, depth: number): ReactNode => {
+		if (editing?.kind === "new-workbook" && editing.folder === folder) {
+			return (
+				<li key="draft-workbook">
+					{nameRow(editing, depth, workbookIcon(), m.newWorkbookTitle, m.untitledWorkbook)}
+				</li>
 			);
-			id = workbook.id;
-		});
-		if (done && id !== undefined) navigate(workbookPath(id));
+		}
+		if (editing?.kind === "new-folder" && editing.parent === folder) {
+			const name = tree === null ? m.newFolderName : freeFolderName(tree, folder, m.newFolderName);
+			return (
+				<li key="draft-folder">
+					{nameRow(editing, depth, folderIcon(false), m.newFolderTitle, name)}
+				</li>
+			);
+		}
+		return null;
 	};
 
 	const moveTo = (item: Movable, folder: string) => {
@@ -198,10 +338,22 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 
 	const renderNodes = (nodes: readonly TreeNode[], depth: number): ReactNode =>
 		nodes.map((node) => {
-			const indent = { paddingLeft: `${4 + depth * 14}px` };
 			if (node.kind === "workbook") {
 				const { workbook } = node;
 				const current = workbook.id === currentId;
+				if (editing?.kind === "rename-workbook" && editing.id === workbook.id) {
+					return (
+						<li key={workbook.id}>
+							{nameRow(
+								editing,
+								depth,
+								workbookIcon(current),
+								m.renameWorkbookLabel(workbook.title),
+								workbook.title,
+							)}
+						</li>
+					);
+				}
 				return (
 					<li key={workbook.id}>
 						<div
@@ -218,19 +370,20 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 								}}
 								onDragEnd={endDrag}
 								className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-1 ${FOCUS}`}
-								style={indent}
+								style={indent(depth)}
 							>
-								<span className="w-3.5 shrink-0" aria-hidden />
-								<FileSpreadsheet
-									size={14}
-									className={`shrink-0 ${current ? "text-blue-600" : "text-neutral-400"}`}
-									aria-hidden
-								/>
+								{workbookIcon(current)}
 								<span className="truncate">{workbook.title}</span>
 							</Link>
 							<Menu
 								align="end"
 								entries={[
+									{
+										kind: "item",
+										label: m.rename,
+										icon: <Pencil size={14} />,
+										onSelect: () => setEditing({ kind: "rename-workbook", id: workbook.id }),
+									},
 									{
 										kind: "item",
 										label: m.moveTo,
@@ -257,99 +410,100 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 				);
 			}
 			const open = isOpen(node.path);
+			const draft = open ? draftIn(node.path, depth + 1) : null;
 			return (
 				<li key={node.path} {...dropInto(node.path)}>
-					<div
-						className={`${ROW} ${over === node.path ? DROP_MARK : "text-neutral-700 hover:bg-neutral-100"}`}
-					>
-						<button
-							type="button"
-							aria-expanded={open}
-							draggable
-							onDragStart={(event) => {
-								event.dataTransfer.setData(FOLDER_DRAG_TYPE, node.path);
-								event.dataTransfer.effectAllowed = "move";
-								setDragging({ kind: "folder", path: node.path });
-							}}
-							onDragEnd={endDrag}
-							className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-1 text-left ${FOCUS}`}
-							style={indent}
-							onClick={() => toggle(node.path)}
+					{editing?.kind === "rename-folder" && editing.path === node.path ? (
+						nameRow(editing, depth, folderIcon(open), m.renameFolderLabel(node.name), node.name)
+					) : (
+						<div
+							className={`${ROW} ${over === node.path ? DROP_MARK : "text-neutral-700 hover:bg-neutral-100"}`}
 						>
-							<ChevronRight
-								size={14}
-								className={`shrink-0 text-neutral-400 transition-transform ${open ? "rotate-90" : ""}`}
-								aria-hidden
-							/>
-							{open ? (
-								<FolderOpen size={14} className="shrink-0 text-neutral-500" aria-hidden />
-							) : (
-								<Folder size={14} className="shrink-0 text-neutral-500" aria-hidden />
-							)}
-							<span className="truncate">{node.name}</span>
-						</button>
-						<Menu
-							align="end"
-							entries={[
-								{
-									kind: "item",
-									label: m.newWorkbookHere,
-									icon: <FilePlus size={14} />,
-									onSelect: () => void newWorkbook(node.path),
-								},
-								{
-									kind: "item",
-									label: m.newFolderInside,
-									icon: <FolderPlus size={14} />,
-									onSelect: () => setDialog({ kind: "new-folder", parent: node.path }),
-								},
-								{
-									kind: "item",
-									label: m.rename,
-									icon: <Pencil size={14} />,
-									onSelect: () => setDialog({ kind: "rename", path: node.path }),
-								},
-								{
-									kind: "item",
-									label: m.moveTo,
-									icon: <FolderInput size={14} />,
-									onSelect: () =>
-										setDialog({ kind: "move", item: { kind: "folder", path: node.path } }),
-								},
-								{
-									kind: "item",
-									label: m.deleteFolder,
-									icon: <Trash2 size={14} />,
-									danger: true,
-									onSelect: () => void run(() => deleteFolder(node.path)),
-								},
-							]}
-							trigger={
-								<IconButton label={m.folderOptions(node.name)} className={ROW_MENU}>
-									<Ellipsis size={14} />
-								</IconButton>
-							}
-						/>
-					</div>
-					{open &&
-						(node.children.length === 0 ? (
-							<p
-								className="py-1 text-xs text-neutral-400"
-								style={{ paddingLeft: `${4 + (depth + 1) * 14 + 34}px` }}
+							<button
+								type="button"
+								aria-expanded={open}
+								draggable
+								onDragStart={(event) => {
+									event.dataTransfer.setData(FOLDER_DRAG_TYPE, node.path);
+									event.dataTransfer.effectAllowed = "move";
+									setDragging({ kind: "folder", path: node.path });
+								}}
+								onDragEnd={endDrag}
+								className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-1 text-left ${FOCUS}`}
+								style={indent(depth)}
+								onClick={() => toggle(node.path)}
 							>
-								{m.emptyFolder}
-							</p>
+								{folderIcon(open)}
+								<span className="truncate">{node.name}</span>
+							</button>
+							<Menu
+								align="end"
+								entries={[
+									{
+										kind: "item",
+										label: m.newWorkbookHere,
+										icon: <FilePlus size={14} />,
+										onSelect: () => startDraft({ kind: "new-workbook", folder: node.path }),
+									},
+									{
+										kind: "item",
+										label: m.newFolderInside,
+										icon: <FolderPlus size={14} />,
+										onSelect: () => startDraft({ kind: "new-folder", parent: node.path }),
+									},
+									{
+										kind: "item",
+										label: m.rename,
+										icon: <Pencil size={14} />,
+										onSelect: () => setEditing({ kind: "rename-folder", path: node.path }),
+									},
+									{
+										kind: "item",
+										label: m.moveTo,
+										icon: <FolderInput size={14} />,
+										onSelect: () =>
+											setDialog({ kind: "move", item: { kind: "folder", path: node.path } }),
+									},
+									{
+										kind: "item",
+										label: m.deleteFolder,
+										icon: <Trash2 size={14} />,
+										danger: true,
+										onSelect: () => void run(() => deleteFolder(node.path)),
+									},
+								]}
+								trigger={
+									<IconButton label={m.folderOptions(node.name)} className={ROW_MENU}>
+										<Ellipsis size={14} />
+									</IconButton>
+								}
+							/>
+						</div>
+					)}
+					{open &&
+						(node.children.length === 0 && draft === null ? (
+							!searching && (
+								<p
+									className="py-1 text-xs text-neutral-400"
+									style={{ paddingLeft: `${4 + (depth + 1) * 14 + 34}px` }}
+								>
+									{m.emptyFolder}
+								</p>
+							)
 						) : (
-							<ul>{renderNodes(node.children, depth + 1)}</ul>
+							<ul>
+								{draft}
+								{renderNodes(node.children, depth + 1)}
+							</ul>
 						))}
 				</li>
 			);
 		});
 
 	const moving = dialog?.kind === "move" ? dialog.item : null;
-	const renaming = dialog?.kind === "rename" ? dialog.path : null;
 	const deleting = dialog?.kind === "delete" ? dialog.workbook : null;
 	const close = (open: boolean) => !open && setDialog(null);
+	const topDraft = draftIn(ROOT_FOLDER, 0);
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: a drop target only. The menu's "move to" is the keyboard way.
@@ -361,50 +515,35 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 				if (!(to instanceof Node && event.currentTarget.contains(to))) setOver(null);
 			}}
 		>
-			<div className="flex justify-end gap-0.5">
-				<IconButton label={m.newWorkbook} onClick={() => void newWorkbook(ROOT_FOLDER)}>
+			<div className="flex items-center gap-0.5">
+				{heading}
+				<IconButton
+					label={m.newWorkbook}
+					className="ml-auto"
+					onClick={() => startDraft({ kind: "new-workbook", folder: ROOT_FOLDER })}
+				>
 					<FilePlus size={16} />
 				</IconButton>
 				<IconButton
 					label={m.newFolder}
-					onClick={() => setDialog({ kind: "new-folder", parent: ROOT_FOLDER })}
+					onClick={() => startDraft({ kind: "new-folder", parent: ROOT_FOLDER })}
 				>
 					<FolderPlus size={16} />
 				</IconButton>
 			</div>
-			{tree === null ? (
+			{shown === null ? (
 				<p className="px-2 py-1 text-sm text-neutral-400">{m.loading}</p>
-			) : tree.length === 0 ? (
-				<p className="px-2 py-1 text-sm text-neutral-500">{m.noWorkbooks}</p>
+			) : shown.length === 0 && topDraft === null ? (
+				<p className="px-2 py-1 text-sm text-neutral-500">
+					{searching ? m.noSearchResults : m.noWorkbooks}
+				</p>
 			) : (
-				<ul>{renderNodes(tree, 0)}</ul>
+				<ul>
+					{topDraft}
+					{renderNodes(shown, 0)}
+				</ul>
 			)}
 
-			<PromptDialog
-				open={dialog?.kind === "new-folder" || renaming !== null}
-				onOpenChange={close}
-				title={renaming === null ? m.newFolder : m.renameFolder}
-				label={m.folderName}
-				initial={renaming === null ? "" : folderName(renaming)}
-				problem={(name) => {
-					const problem = folderNameProblem(name);
-					return problem === null ? null : m.folderNameProblems[problem];
-				}}
-				onSubmit={(name) => {
-					if (dialog?.kind === "new-folder") {
-						const { parent } = dialog;
-						void run(() => createFolder(childPath(parent, name))).then(
-							(done) => done && expand(parent),
-						);
-					} else if (renaming !== null && name !== folderName(renaming)) {
-						const parent = parentFolder(renaming);
-						const to = childPath(parent, name);
-						void run(() => moveFolder(renaming, to)).then(
-							(done) => done && followMove(renaming, to, parent),
-						);
-					}
-				}}
-			/>
 			<MoveDialog
 				open={moving !== null}
 				onOpenChange={close}

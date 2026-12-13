@@ -172,21 +172,86 @@ try {
 		JSON.stringify(builds),
 	);
 
-	// The create button works without a title. It used to be disabled and silent.
-	await page.click("main form button[type=submit]");
 	check(
-		"creating a workbook without a title opens it with a default title",
-		(await page
-			.waitForFunction(() => location.pathname.startsWith("/w/"), { timeout: 6000 })
-			.then(
-				() => true,
-				() => false,
-			)) && (await has("header", "제목 없는 워크북")),
+		"the project title heads the home page",
+		(await page.$eval("main h1", (h1) => h1.textContent.trim())) === "duo-seen",
+	);
+	// The tree's create button shows a draft row. Nothing is created before the person saves it.
+	const creates = [];
+	page.on("request", (request) => {
+		if (request.method() === "POST" && /\/api\/(workbooks|folders)$/.test(request.url()))
+			creates.push(request.url());
+	});
+	/** The name box with the accessible name `label` under `scope`, or null when none shows. */
+	const nameBox = (scope, label) =>
+		page
+			.waitForSelector(`${scope} input[aria-label="${label.replaceAll('"', '\\"')}"]`, {
+				timeout: 3000,
+			})
+			.catch(() => null);
+	await page.click('main button[aria-label="새 워크북"]');
+	const draft = await nameBox("main", "새 워크북의 제목");
+	const draftState = await draft?.evaluate((input) => ({
+		value: input.value,
+		focused: document.activeElement === input,
+		selected: input.selectionStart === 0 && input.selectionEnd === input.value.length,
+	}));
+	check(
+		"a new workbook starts as a draft row with the default title, focused and selected",
+		draftState?.value === "제목 없는 워크북" && draftState.focused && draftState.selected,
+		JSON.stringify(draftState),
+	);
+	await page.keyboard.press("Escape");
+	await sleep(300);
+	check(
+		"Escape closes the draft and creates nothing",
+		(await page.$('main input[aria-label="새 워크북의 제목"]')) === null &&
+			creates.length === 0 &&
+			(await fetch(`${base}/api/workbooks`).then((r) => r.json())).workbooks.length === 1,
+		`${creates.length} requests`,
+	);
+	await page.click('main button[aria-label="새 워크북"]');
+	await nameBox("main", "새 워크북의 제목");
+	await page.keyboard.type("홈에서 만든 워크북");
+	// The Enter that ends a syllable of a Korean input method arrives as a composing key. Headless
+	// Firefox has no input method, so the page sends the two forms that browsers use.
+	await page.$eval('main input[aria-label="새 워크북의 제목"]', (input) => {
+		input.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+		);
+		input.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true }),
+		);
+	});
+	await sleep(300);
+	check(
+		"an Enter that ends a composed syllable does not save the draft",
+		creates.length === 0 && (await page.$('main input[aria-label="새 워크북의 제목"]')) !== null,
+		`${creates.length} requests`,
+	);
+	await page.keyboard.press("Enter");
+	const opened = await page
+		.waitForFunction(() => location.pathname.startsWith("/w/"), { timeout: 6000 })
+		.then(
+			() => true,
+			() => false,
+		);
+	const homeMadeId = decodeURIComponent(new URL(page.url()).pathname.split("/")[2] ?? "");
+	const homeMade = await fetch(`${base}/api/workbooks/${encodeURIComponent(homeMadeId)}`).then(
+		(r) => r.json(),
+	);
+	check(
+		"a workbook made in the draft row has the typed title at revision 1, and its page opens",
+		opened &&
+			homeMade.rev === 1 &&
+			homeMade.title === "홈에서 만든 워크북" &&
+			(await has("header", "홈에서 만든 워크북")),
+		`${homeMade.rev} ${homeMade.title}`,
 	);
 	await page.goto(`${base}/`);
 	check(
 		"the list shows both workbooks",
-		(await has("main a", "제목 없는 워크북")) && (await has("main a", "전기차 배터리 시장 조사")),
+		(await has("main a", "홈에서 만든 워크북")) && (await has("main a", "전기차 배터리 시장 조사")),
 	);
 
 	await page.click(`a[href="/w/${encodeURIComponent(id)}"]`);
@@ -590,28 +655,78 @@ try {
 			library.workbooks.some((w) => w.title === "폴더 안의 조사" && w.folder === "연구/배터리"),
 	);
 
-	// The person manages folders in the page: create, a refused name, a workbook inside, move,
-	// rename, and delete.
-	const dialogInput = () => page.waitForSelector("[role=dialog] input");
+	// The person names folders and workbooks in a text box in the tree: create, a refused name, a
+	// workbook inside, move, rename, and delete.
 	const folderMenu = async (name, item) => {
 		await page.click(`nav button[aria-label="\\"${name}\\" 폴더 옵션"]`);
 		await clickMenuItem(item);
 	};
 	const libraryNow = () => fetch(`${base}/api/workbooks`).then((r) => r.json());
-	await page.click('nav button[aria-label="새 폴더"]');
-	await (await dialogInput()).type("a/b");
+	const newFolderBox = async () => {
+		await page.click('nav button[aria-label="새 폴더"]');
+		return nameBox("nav", "새 폴더의 이름");
+	};
+	const firstDefault = await (await newFolderBox())?.evaluate((input) => input.value);
+	await page.keyboard.press("Enter");
+	await sleep(300);
+	const secondDefault = await (await newFolderBox())?.evaluate((input) => input.value);
+	await page.keyboard.press("Enter");
+	await sleep(300);
+	const defaults = (await libraryNow()).folders.filter((path) => path.startsWith("새 폴더"));
 	check(
-		"a folder name with a slash is refused in Korean before it is sent",
-		await has("[role=dialog]", "문자를 쓸 수 없습니다"),
+		"a new folder takes the default name, and the next one the next free name",
+		firstDefault === "새 폴더" &&
+			secondDefault === "새 폴더 2" &&
+			defaults.join(",") === "새 폴더,새 폴더 2" &&
+			(await has("nav button[aria-expanded]", "새 폴더 2")),
+		`${firstDefault} ${secondDefault} ${defaults.join(",")}`,
 	);
-	await page.keyboard.down("Control");
-	await page.keyboard.press("a");
-	await page.keyboard.up("Control");
+	await folderMenu("새 폴더", /폴더 삭제/);
+	await folderMenu("새 폴더 2", /폴더 삭제/);
+
+	const sentBefore = creates.length;
+	await newFolderBox();
+	await page.keyboard.type("a/b");
+	const refused = await has("nav [role=alert]", "문자를 쓸 수 없습니다");
+	await page.keyboard.press("Enter");
+	await sleep(300);
+	check(
+		"a folder name with a slash is refused in Korean, Enter keeps the box, and nothing is sent",
+		refused &&
+			(await page.$('nav input[aria-label="새 폴더의 이름"]')) !== null &&
+			creates.length === sentBefore,
+		`${creates.length - sentBefore} requests`,
+	);
+	await page.keyboard.press("Tab");
+	await sleep(300);
+	check(
+		"leaving a box with a refused name closes it and sends nothing",
+		(await page.$('nav input[aria-label="새 폴더의 이름"]')) === null &&
+			creates.length === sentBefore,
+	);
+	await newFolderBox();
 	await page.keyboard.type("자료");
 	await page.keyboard.press("Enter");
-	check("a folder that the person creates appears in the sidebar", await has("nav", "자료"));
+	check(
+		"a folder with a typed name appears in the sidebar and on the server",
+		(await has("nav button[aria-expanded]", "자료")) &&
+			(await libraryNow()).folders.includes("자료"),
+	);
 
 	await folderMenu("자료", /이 폴더에 새 워크북/);
+	check(
+		"the folder menu shows a draft row inside the folder",
+		(await page.evaluate(
+			() =>
+				document
+					.querySelector('nav input[aria-label="새 워크북의 제목"]')
+					?.closest("ul")
+					?.closest("li")
+					?.querySelector("button[aria-expanded]")
+					?.textContent.trim() ?? "",
+		)) === "자료",
+	);
+	await page.keyboard.press("Enter");
 	check(
 		"a workbook created from the folder menu opens",
 		await has("nav a[aria-current=page]", "제목 없는 워크북"),
@@ -619,13 +734,14 @@ try {
 	const made = (await libraryNow()).workbooks.find((w) => w.folder === "자료");
 	check("the new workbook is in that folder", made !== undefined, JSON.stringify(made?.folder));
 
-	const ownMenu = await page.evaluateHandle(() =>
-		document
-			.querySelector("nav a[aria-current=page]")
-			.closest("li")
-			.querySelector("button[aria-haspopup]"),
-	);
-	await ownMenu.asElement().click();
+	const ownMenu = () =>
+		page.evaluateHandle(() =>
+			document
+				.querySelector("nav a[aria-current=page]")
+				.closest("li")
+				.querySelector("button[aria-haspopup]"),
+		);
+	await (await ownMenu()).asElement().click();
 	await clickMenuItem(/다른 폴더로 이동/);
 	await page.waitForSelector("[role=dialog]");
 	await clickText("[role=dialog] button", "연구");
@@ -636,20 +752,94 @@ try {
 			(await has("nav a[aria-current=page]", "제목 없는 워크북")),
 	);
 
+	await (await ownMenu()).asElement().click();
+	await clickMenuItem(/이름 바꾸기/);
+	const titleBox = await nameBox("nav", '"제목 없는 워크북" 워크북의 새 제목');
+	await page.keyboard.type("사이드바에서 바꾼 제목");
+	await page.keyboard.press("Enter");
+	check(
+		"a workbook renamed in the sidebar shows its title there, in the header, and in the timeline",
+		titleBox !== null &&
+			(await has("nav a[aria-current=page]", "사이드바에서 바꾼 제목")) &&
+			(await has("header", "사이드바에서 바꾼 제목")) &&
+			(await has("aside li", "사이드바에서 바꾼 제목")),
+	);
+
 	await folderMenu("자료", /이름 바꾸기/);
-	const renameInput = await dialogInput();
-	await renameInput.click({ count: 3 });
+	const folderBox = await nameBox("nav", '"자료" 폴더의 새 이름');
+	const folderBoxValue = await folderBox?.evaluate((input) => input.value);
 	await page.keyboard.type("보관");
 	await page.keyboard.press("Enter");
 	check(
-		"a renamed folder shows its new name",
-		(await has("nav", "보관")) && (await gone("nav", "자료")),
+		"a folder renamed in the tree shows its new name, in the tree and on the server",
+		folderBoxValue === "자료" &&
+			(await has("nav button[aria-expanded]", "보관")) &&
+			(await gone("nav button[aria-expanded]", "자료")) &&
+			(await libraryNow()).folders.includes("보관"),
+		folderBoxValue,
 	);
 	await folderMenu("보관", /폴더 삭제/);
 	check(
 		"an empty folder is deleted from the sidebar and from the server",
 		(await gone("nav", "보관")) && !(await libraryNow()).folders.includes("보관"),
 	);
+
+	// The sidebar links home. The home page searches the library and renames a workbook in place.
+	const workbookUrl = page.url();
+	await page.click('nav a[href="/"]');
+	check(
+		"the duo-seen link of the sidebar opens the home page",
+		(await page
+			.waitForFunction(() => location.pathname === "/", { timeout: 6000 })
+			.then(
+				() => true,
+				() => false,
+			)) && (await has("main h1", "duo-seen")),
+	);
+	const search = await page.waitForSelector('main input[aria-label="워크북과 폴더 검색"]');
+	await search.type("폴더 안");
+	await sleep(300);
+	const found = await page.evaluate(() => ({
+		workbooks: [...document.querySelectorAll("main a")].map((a) => a.textContent.trim()),
+		folders: [...document.querySelectorAll("main button[aria-expanded=true]")].map((b) =>
+			b.textContent.trim(),
+		),
+		closed: document.querySelectorAll("main button[aria-expanded=false]:not([aria-haspopup])")
+			.length,
+	}));
+	check(
+		"a search shows the match and the open folders that hold it, and hides the rest",
+		found.workbooks.join(",") === "폴더 안의 조사" &&
+			found.folders.join(",") === "연구,배터리" &&
+			found.closed === 0,
+		JSON.stringify(found),
+	);
+	await search.click({ count: 3 });
+	await page.keyboard.type("없는 이름");
+	check(
+		"a search without a match says so",
+		await has("main", "일치하는 워크북이나 폴더가 없습니다"),
+	);
+	await page.click('main button[aria-label="새 폴더"]');
+	const searchDraft = await nameBox("main", "새 폴더의 이름");
+	check(
+		"a create button empties the search, so the draft row shows",
+		searchDraft !== null && (await search.evaluate((input) => input.value)) === "",
+	);
+	await page.keyboard.press("Escape");
+	await page.click('main button[aria-label="\\"홈에서 만든 워크북\\" 워크북 옵션"]');
+	await clickMenuItem(/이름 바꾸기/);
+	await nameBox("main", '"홈에서 만든 워크북" 워크북의 새 제목');
+	await page.keyboard.type("홈에서 바꾼 제목");
+	await page.keyboard.press("Enter");
+	const renamedHome = await has("main a", "홈에서 바꾼 제목");
+	await page.goto(`${base}/w/${encodeURIComponent(homeMadeId)}`);
+	check(
+		"a workbook renamed on the home page shows its title there and in its timeline",
+		renamedHome && (await has("aside li", "홈에서 바꾼 제목")),
+	);
+	await page.goto(workbookUrl);
+	await page.waitForSelector("nav a[aria-current=page]");
 
 	// The person drags a workbook in the sidebar: into a folder, back to the top level, and onto the
 	// folder that already holds it.
@@ -695,9 +885,15 @@ try {
 					fire(target, "dragover");
 					await pause();
 				}
+				const root = document.querySelector("nav > div");
+				const rootRing = getComputedStyle(root, "::after").boxShadow;
 				if (!h) fire(target, "drop");
 				fire(link, "dragend");
-				return { marked, open: row?.querySelector("button[aria-expanded=true]") != null };
+				return {
+					marked,
+					open: row?.querySelector("button[aria-expanded=true]") != null,
+					rootRing,
+				};
 			},
 			source,
 			point.x,
@@ -734,6 +930,12 @@ try {
 		"a workbook dragged onto a folder is listed in it, in the tree and on the server",
 		(await folderOf()) === "연구" && (await treeFolderOf(TITLE)) === "연구",
 		`${await folderOf()} ${await treeFolderOf(TITLE)}`,
+	);
+	const heldTop = await dragTo(await topLevel(), true);
+	check(
+		"while a workbook is held over the top level, the ring over the tree shows",
+		heldTop.rootRing !== "none",
+		heldTop.rootRing,
 	);
 	await dragTo(await topLevel());
 	check(

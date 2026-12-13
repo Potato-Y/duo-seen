@@ -3,7 +3,9 @@ import { expect, test } from "vitest";
 import type { WorkbookSummary } from "../../shared/api.ts";
 import {
 	buildTree,
+	filterTree,
 	folderToMove,
+	freeFolderName,
 	moveTargets,
 	type TreeNode,
 	workbookToMove,
@@ -130,4 +132,56 @@ test("a folder dropped where it is, on itself, or below itself moves nothing", (
 	expect(folderToMove("a", "a/b")).toBeNull();
 	expect(folderToMove("a", "A/b")).toBeNull();
 	expect(folderToMove("", "a")).toBeNull();
+});
+
+const NAMED = buildTree({
+	folders: ["새 폴더", "새 폴더 2", "연구", "연구/새 폴더", "Notes", "Notes/New Folder"],
+	workbooks: [workbook("new-aaaa", "새 폴더 3", "")],
+});
+
+test("a new folder takes the first name that no folder beside it has", () => {
+	expect(freeFolderName(NAMED, "", "새 폴더")).toBe("새 폴더 3");
+	expect(freeFolderName(NAMED, "연구", "새 폴더")).toBe("새 폴더 2");
+	expect(freeFolderName(NAMED, "연구/새 폴더", "새 폴더")).toBe("새 폴더");
+	expect(freeFolderName(NAMED, "Notes", "New folder")).toBe("New folder 2");
+	expect(freeFolderName(NAMED, "notes", "new folder")).toBe("new folder 2");
+	expect(freeFolderName([], "", "New folder")).toBe("New folder");
+});
+
+const SEARCHED = buildTree({
+	folders: ["연구", "연구/배터리", "연구/빈 폴더", "Archive"],
+	workbooks: [
+		workbook("ev-aaaa", "전기차 배터리 조사", "연구/배터리"),
+		workbook("cell-aaaa", "Cell makers", "연구/배터리"),
+		workbook("old-aaaa", "Old notes", "Archive"),
+		workbook("top-aaaa", "Top notes", ""),
+	],
+});
+
+test("a search keeps the matching workbooks and the folders that hold them", () => {
+	expect(outline(filterTree(SEARCHED, "전기차"))).toEqual([
+		"/연구",
+		"  /배터리",
+		"    전기차 배터리 조사",
+	]);
+	expect(outline(filterTree(SEARCHED, "  NOTES "))).toEqual([
+		"/Archive",
+		"  Old notes",
+		"Top notes",
+	]);
+});
+
+test("a folder whose name matches keeps everything in it", () => {
+	expect(outline(filterTree(SEARCHED, "배터리"))).toEqual([
+		"/연구",
+		"  /배터리",
+		"    Cell makers",
+		"    전기차 배터리 조사",
+	]);
+	expect(outline(filterTree(SEARCHED, "빈"))).toEqual(["/연구", "  /빈 폴더"]);
+});
+
+test("an empty search keeps the tree, and a search without a match empties it", () => {
+	expect(filterTree(SEARCHED, " ")).toBe(SEARCHED);
+	expect(filterTree(SEARCHED, "없는 이름")).toEqual([]);
 });

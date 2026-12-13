@@ -35,7 +35,7 @@ Run these from the repository root.
 
 ## The browser check
 
-`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the row page, the body editor and its raw mode, the folder tree, the export links and the HTML export, the order of columns, sheets, and rows, the selection of cells and rows, copy and paste, the layout at two widths, and that the browser reports no error.
+`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the row page, the body editor and its raw mode, the folder tree with its name boxes and the search of the home page, the export links and the HTML export, the order of columns, sheets, and rows, the selection of cells and rows, copy and paste, the layout at two widths, and that the browser reports no error.
 
 - It needs Firefox. Set `DUO_SEEN_E2E_BROWSER` to the binary when it is not at `/usr/bin/firefox`.
 - It tests `apps/server/dist`, not the source. Build first.
