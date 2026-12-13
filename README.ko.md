@@ -23,21 +23,19 @@ duo-seen은 사용자의 PC에서 실행되고 각 워크북을 일반 파일로
 
 Node.js 24 이상이 필요합니다.
 
-```sh
-npx -y duo-seen
-```
-
-서버는 주소 두 개를 출력합니다. 하나는 브라우저에서 여는 주소이고, 다른 하나는 에이전트에 등록하는 주소입니다. 서버는 `127.0.0.1:4820`에서 요청을 받으며, 데이터를 `~/duo-seen`에 보관합니다.
-
-이 패키지는 첫 릴리스 전까지 npm에 없습니다. 그때까지는 소스에서 실행합니다.
+duo-seen은 아직 npm에 없습니다. 첫 릴리스 전까지는 소스에서 실행합니다.
 
 ```sh
-git clone --recurse-submodules git@github.com:Potato-Y/duo-seen.git
+git clone https://github.com/Potato-Y/duo-seen.git
 cd duo-seen
 npm install
 npm run build
 npm start
 ```
+
+서버는 주소 두 개를 출력합니다. 하나는 브라우저에서 여는 주소이고, 다른 하나는 에이전트에 등록하는 주소입니다. 서버는 `127.0.0.1:4820`에서 요청을 받으며, 데이터를 `~/duo-seen`에 보관합니다.
+
+첫 릴리스 이후에는 저장소를 받지 않고 `npx -y duo-seen` 명령으로 실행할 수 있습니다.
 
 ### Docker로 실행하기
 
@@ -104,7 +102,7 @@ docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data ghcr.io/potato-y/d
 
 ## 개발
 
-[`AGENTS.md`](AGENTS.md)와 [`.agents/docs/develop/`](.agents/docs/develop/README.md)를 참고하세요. 설계의 근거는 `.agents/docs/adr/` 아래에 있는 ADR에 기록되어 있습니다.
+[`AGENTS.md`](AGENTS.md)와 [`.agents/docs/develop/`](.agents/docs/develop/README.md)를 참고하세요. 설계의 근거는 `.agents/docs/adr/` 아래에 있는 ADR에 기록되어 있습니다. 이 폴더는 git submodule이며, `git submodule update --init` 명령으로 가져옵니다.
 
 ## 라이선스
 

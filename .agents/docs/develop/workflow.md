@@ -9,6 +9,8 @@ npm install
 
 You need Node.js 24 or later.
 
+The URL of the ADR submodule in `.gitmodules` is relative, so git fetches the ADRs from the same host and account as this repository, over SSH or HTTPS as you cloned it. In a clone of a fork, set the URL first: `git config submodule..agents/docs/adr.url https://github.com/Potato-Y/duo-seen-adr.git`.
+
 ## Commands
 
 Run these from the repository root.
@@ -69,6 +71,8 @@ The ADRs are a submodule. Commit in `.agents/docs/adr/` first, then commit the n
 3. The workflow `.github/workflows/release.yml` publishes the npm package and the Docker image.
 
 Only the repository owner pushes tags.
+
+Before the first release, add the repository secret `NPM_TOKEN`. The npm job publishes with provenance. npm accepts that only when this repository is public and the `repository` field in `apps/server/package.json` names it with the same letter case.
 
 ## Configuration
 
