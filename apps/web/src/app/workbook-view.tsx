@@ -68,7 +68,7 @@ export function WorkbookView({ row, libraryOpen, onToggleLibrary }: WorkbookView
 	const content =
 		panel.kind === "row" ? (
 			<RowDetail
-				key={panel.rowId}
+				key={`${panel.sheetId}/${panel.rowId}`}
 				sheetId={panel.sheetId}
 				rowId={panel.rowId}
 				onBack={() => setPanel({ kind: "timeline" })}
