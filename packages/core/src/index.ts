@@ -9,7 +9,13 @@ export {
 	validateBody,
 } from "./body.ts";
 export { formatCell, isSafeUrl, type ParsedCell, parseCell } from "./column-types.ts";
-export { type SheetCsvOptions, sheetToCsv, sheetToRecords, toCsv } from "./csv.ts";
+export {
+	type SheetCsvOptions,
+	sheetToCsv,
+	sheetToRecords,
+	toCsv,
+	unguardFormula,
+} from "./csv.ts";
 export { DomainError, type ErrorCode, invalid, notFound } from "./errors.ts";
 export {
 	FORBIDDEN_FOLDER_CHARACTERS,

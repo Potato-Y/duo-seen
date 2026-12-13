@@ -7,23 +7,34 @@ import {
 	rowLabel,
 	type Sheet,
 } from "@duo-seen/core";
-import { GripVertical, Maximize2, Plus, Trash2 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
-import { DataGrid, type Column as GridColumn, Row as GridRowView } from "react-data-grid";
+import { Maximize2, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DataGrid, type DataGridHandle, type Column as GridColumn } from "react-data-grid";
 import { m } from "../../shared/messages.ts";
 import { moveAfter } from "../../shared/move.ts";
-import { BUTTON_GHOST } from "../../shared/ui/classes.ts";
+import { showToast } from "../../shared/toast.ts";
+import { BUTTON_GHOST, FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { PromptDialog } from "../../shared/ui/prompt-dialog.tsx";
 import { flashKey, useWorkbookState, useWrite } from "../workbook/index.ts";
 import { AddColumnButton } from "./add-column-button.tsx";
 import { CellView } from "./cell-view.tsx";
+import { parseTsv, toTsv } from "./clipboard.ts";
 import type { ColumnDialog } from "./column-dialog.ts";
 import { ColumnHeader } from "./column-header.tsx";
 import { useColumnWidths } from "./column-widths.ts";
 import { GridEditor } from "./grid-editor.tsx";
 import { OptionsDialog } from "./options-dialog.tsx";
+import {
+	type Block,
+	blockOf,
+	blockRecords,
+	extended,
+	moveRowsInputs,
+	pasteInputs,
+	type Selection,
+} from "./selection.ts";
 
 /** A row as the grid holds it. `draft` is what an open editor has entered so far. */
 type GridRow = {
@@ -31,9 +42,47 @@ type GridRow = {
 	readonly draft?: { readonly columnId: ColumnId; readonly input: CellInput };
 };
 
+/**
+ * What the pressed mouse button does. A press on a row header whose row is selected moves the
+ * selected rows once the pointer travels, and is a click on that one row when it does not.
+ */
+type Press =
+	| { readonly kind: "select" }
+	| {
+			readonly kind: "move";
+			readonly rowId: RowId;
+			readonly x: number;
+			readonly y: number;
+			readonly moving: boolean;
+	  };
+
 const ROW_HEIGHT = 34;
 const DEFAULT_WIDTH = 180;
+/** The key of the first grid column: the row header, with the row number and the row buttons. */
 const OPEN_COLUMN = "_open";
+/** A press on one of these does its own work and starts no selection. */
+const CONTROLS = "button, a, input, textarea, select, [contenteditable=true]";
+/** Copy and paste inside one of these is about its own text. */
+const TEXT_FIELDS = "input:not([type=checkbox]), textarea, select, [contenteditable=true]";
+const ARROWS: Readonly<Record<string, readonly [rows: number, columns: number]>> = {
+	ArrowUp: [-1, 0],
+	ArrowDown: [1, 0],
+	ArrowLeft: [0, -1],
+	ArrowRight: [0, 1],
+};
+
+/** Where the cell that holds `element` is: its row index, and its column index with the row header as 0. */
+function cellAt(element: Element | null): { row: number; column: number } | null {
+	const cell = element?.closest("[role=gridcell]");
+	const rowIndex = cell?.closest("[role=row]")?.getAttribute("aria-rowindex");
+	const columnIndex = cell?.getAttribute("aria-colindex");
+	if (rowIndex == null || columnIndex == null) return null;
+	// The grid counts from 1, and its header is row 1.
+	return { row: Number(rowIndex) - 2, column: Number(columnIndex) - 1 };
+}
+
+const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
+const FIRST_CELL: Block = { top: 0, bottom: 0, left: 0, right: 0 };
 
 type SheetGridProps = {
 	sheet: Sheet;
@@ -46,10 +95,24 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 	const [widths, setWidth] = useColumnWidths(workbook.id, sheet.id);
 	const [columnDialog, setColumnDialog] = useState<ColumnDialog>(null);
 	const [deleting, setDeleting] = useState<Row | null>(null);
-	const [dragged, setDragged] = useState<RowId | null>(null);
+	const gridRef = useRef<DataGridHandle>(null);
+	const [selection, setSelection] = useState<Selection | null>(null);
+	const [press, setPress] = useState<Press | null>(null);
+	/** The row under the pointer while selected rows move. */
 	const [over, setOver] = useState<RowId | null>(null);
+	const pointer = useRef({ x: 0, y: 0 });
+	/** How many times in a row a drag at the edge has scrolled the grid. */
+	const scrolled = useRef(0);
 	const rows = useMemo(() => sheet.rows.map((row): GridRow => ({ row })), [sheet.rows]);
 	const rowIds = useMemo(() => sheet.rows.map((row) => row.id), [sheet.rows]);
+	const block = useMemo(() => blockOf(selection, sheet), [selection, sheet]);
+	const selectedRows = useMemo(
+		() => new Set(block === null ? [] : rowIds.slice(block.top, block.bottom + 1)),
+		[block, rowIds],
+	);
+	/** Whole rows are selected: their headers show it, and a drag of one of them moves the rows. */
+	const wholeRows = selection !== null && selection.kind !== "cells";
+	const moving = press?.kind === "move" && press.moving;
 	const moveColumn = useCallback(
 		(columnId: ColumnId, target: ColumnId) => {
 			const ids = sheet.columns.map((column) => column.id);
@@ -59,14 +122,152 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 		},
 		[sheet, write],
 	);
-	const moveRow = (rowId: RowId, target: RowId) => {
-		const after = moveAfter(rowIds, rowId, target);
-		if (after !== undefined) void write([{ op: "row.move", sheetId: sheet.id, rowId, after }]);
+
+	const startPress = (event: React.PointerEvent) => {
+		if (event.button !== 0 || !(event.target instanceof Element)) return;
+		if (event.target.closest(CONTROLS) !== null) return;
+		const at = cellAt(event.target);
+		const row = at === null ? undefined : sheet.rows[at.row];
+		if (at === null || row === undefined) return;
+		pointer.current = { x: event.clientX, y: event.clientY };
+		const column = sheet.columns[at.column - 1];
+		if (column === undefined) {
+			// The row header.
+			if (wholeRows && selectedRows.has(row.id) && !event.shiftKey) {
+				setPress({
+					kind: "move",
+					rowId: row.id,
+					x: event.clientX,
+					y: event.clientY,
+					moving: false,
+				});
+				return;
+			}
+			const anchor = event.shiftKey && selection?.kind === "rows" ? selection.anchor : row.id;
+			setSelection({ kind: "rows", anchor, focus: row.id });
+		} else {
+			const focus = { rowId: row.id, columnId: column.id };
+			const anchor = event.shiftKey && selection?.kind === "cells" ? selection.anchor : focus;
+			setSelection({ kind: "cells", anchor, focus });
+		}
+		setPress({ kind: "select" });
 	};
-	const endDrag = useCallback(() => {
-		setDragged(null);
-		setOver(null);
-	}, []);
+
+	// The pointer can leave the grid during a press, so the window follows it.
+	useEffect(() => {
+		if (press === null) return;
+		/** Takes the far end of the selection, or the place of the moved rows, to the cell under the pointer. */
+		const track = () => {
+			const grid = gridRef.current?.element;
+			if (grid == null) return;
+			// A pointer outside the cells counts as on the nearest cell.
+			const area = grid.getBoundingClientRect();
+			const at = cellAt(
+				document.elementFromPoint(
+					// The client size leaves out the scroll bars.
+					clamp(pointer.current.x, area.left + 1, area.left + grid.clientWidth - 1),
+					clamp(pointer.current.y, area.top + ROW_HEIGHT + 1, area.top + grid.clientHeight - 1),
+				),
+			);
+			const row = at === null ? undefined : sheet.rows[at.row];
+			if (at === null || row === undefined) return;
+			if (press.kind === "move") {
+				setOver(row.id);
+				return;
+			}
+			const column = sheet.columns[Math.max(at.column - 1, 0)];
+			setSelection((current) => {
+				if (current?.kind === "rows")
+					return current.focus === row.id ? current : { ...current, focus: row.id };
+				if (current?.kind !== "cells" || column === undefined) return current;
+				const { focus } = current;
+				return focus.rowId === row.id && focus.columnId === column.id
+					? current
+					: { ...current, focus: { rowId: row.id, columnId: column.id } };
+			});
+		};
+		const move = (event: PointerEvent) => {
+			pointer.current = { x: event.clientX, y: event.clientY };
+			if (press.kind === "move" && !press.moving) {
+				if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4)
+					setPress({ ...press, moving: true });
+				return;
+			}
+			track();
+		};
+		const cancel = () => {
+			setPress(null);
+			setOver(null);
+		};
+		const release = () => {
+			if (press.kind === "move" && !press.moving) {
+				setSelection({ kind: "rows", anchor: press.rowId, focus: press.rowId });
+			} else if (press.kind === "move" && block !== null && over !== null) {
+				const inputs = moveRowsInputs(sheet, block, rowIds.indexOf(over));
+				if (inputs.length > 0) void write(inputs);
+			}
+			cancel();
+		};
+		// The grid scrolls while the pointer rests at its top or bottom edge, so a drag reaches rows
+		// that are out of view. It scrolls faster the longer it goes, and a mouse wheel works as well.
+		const timer = window.setInterval(() => {
+			const grid = gridRef.current?.element;
+			if (grid == null || (press.kind === "move" && !press.moving)) return;
+			const area = grid.getBoundingClientRect();
+			const { y } = pointer.current;
+			const toward = y < area.top + ROW_HEIGHT ? -1 : y > area.bottom - ROW_HEIGHT / 2 ? 1 : 0;
+			scrolled.current = toward === 0 ? 0 : scrolled.current + 1;
+			const rowsAtOnce = Math.min(1 + Math.floor(scrolled.current / 8), 12);
+			if (toward !== 0) grid.scrollBy(0, toward * rowsAtOnce * ROW_HEIGHT);
+			track();
+		}, 50);
+		window.addEventListener("pointermove", move);
+		window.addEventListener("pointerup", release);
+		// The browser took the pointer over, as a touch screen does to scroll: nothing moves.
+		window.addEventListener("pointercancel", cancel);
+		return () => {
+			window.clearInterval(timer);
+			window.removeEventListener("pointermove", move);
+			window.removeEventListener("pointerup", release);
+			window.removeEventListener("pointercancel", cancel);
+		};
+	}, [press, sheet, block, over, rowIds, write]);
+
+	// Copy and paste act on the selection while the focus is in the grid. The browser does not
+	// always send these events to the focused cell, so the document listens.
+	useEffect(() => {
+		// The corner selects every cell of a sheet without rows as well: a paste there adds the rows.
+		const pasteAt =
+			block ?? (selection?.kind === "all" && sheet.columns.length > 0 ? FIRST_CELL : null);
+		const inGrid = () => {
+			const focused = document.activeElement;
+			return (
+				focused !== null &&
+				gridRef.current?.element?.contains(focused) === true &&
+				!focused.matches(TEXT_FIELDS)
+			);
+		};
+		const copy = (event: ClipboardEvent) => {
+			if (block === null || event.clipboardData === null || !inGrid()) return;
+			event.clipboardData.setData("text/plain", toTsv(blockRecords(sheet, block)));
+			event.preventDefault();
+		};
+		const paste = (event: ClipboardEvent) => {
+			if (pasteAt === null || event.clipboardData === null || !inGrid()) return;
+			const records = parseTsv(event.clipboardData.getData("text/plain"));
+			if (records.length === 0) return;
+			event.preventDefault();
+			const { inputs, cut } = pasteInputs(sheet, pasteAt, records);
+			if (cut > 0) showToast(m.pasteCut(cut));
+			void write(inputs);
+		};
+		document.addEventListener("copy", copy);
+		document.addEventListener("paste", paste);
+		return () => {
+			document.removeEventListener("copy", copy);
+			document.removeEventListener("paste", paste);
+		};
+	}, [block, selection, sheet, write]);
 
 	const columns = useMemo((): GridColumn<GridRow>[] => {
 		const writeCell = (rowId: RowId, columnId: ColumnId, input: CellInput) =>
@@ -75,29 +276,32 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 			{
 				key: OPEN_COLUMN,
 				name: "",
-				width: 80,
-				minWidth: 80,
+				width: 92,
+				minWidth: 92,
 				frozen: true,
 				resizable: false,
-				renderCell: ({ row, tabIndex }) => {
+				// The corner of the grid selects every cell.
+				renderHeaderCell: () => (
+					<button
+						type="button"
+						aria-label={m.selectAll}
+						title={m.selectAll}
+						className={`block h-full w-full hover:bg-neutral-100 ${FOCUS}`}
+						onClick={() => setSelection({ kind: "all" })}
+					/>
+				),
+				headerCellClass: "corner",
+				// A drag on a row header selects rows, and a drag on selected rows moves them.
+				cellClass: (row) =>
+					wholeRows && selectedRows.has(row.row.id)
+						? "row-header row-header-selected"
+						: "row-header",
+				renderCell: ({ row, rowIdx, tabIndex }) => {
 					const label = rowLabel(sheet, row.row);
 					return (
 						<span className="flex h-full items-center gap-0.5">
-							{/* The mouse path. The row panel moves a row by keyboard. */}
-							<span
-								draggable
-								title={m.dragRow}
-								aria-hidden
-								className="flex h-7 w-4 shrink-0 cursor-grab items-center justify-center text-neutral-400 opacity-0 group-hover/row:opacity-100"
-								onDragStart={(event) => {
-									event.dataTransfer.effectAllowed = "move";
-									// Firefox starts a drag only when it carries data.
-									event.dataTransfer.setData("text/plain", label);
-									setDragged(row.row.id);
-								}}
-								onDragEnd={endDrag}
-							>
-								<GripVertical size={14} />
+							<span className="min-w-5 shrink-0 text-right text-neutral-400 text-xs tabular-nums">
+								{rowIdx + 1}
 							</span>
 							<IconButton
 								label={m.openRow(label)}
@@ -158,17 +362,26 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 									/>
 								),
 					editorOptions: { displayCellContent: true },
-					cellClass: (row) =>
-						flashes.has(flashKey(sheet.id, row.row.id, column.id)) ? "cell-flash" : undefined,
+					cellClass: (row) => {
+						const selected =
+							block !== null &&
+							index >= block.left &&
+							index <= block.right &&
+							selectedRows.has(row.row.id);
+						const flash = flashes.has(flashKey(sheet.id, row.row.id, column.id));
+						return `${selected ? "cell-selected" : ""} ${flash ? "cell-flash" : ""}`;
+					},
 				}),
 			),
 		];
-	}, [sheet, widths, flashes, write, onOpenRow, moveColumn, endDrag]);
+	}, [sheet, widths, flashes, write, onOpenRow, moveColumn, block, selectedRows, wholeRows]);
+	const overIndex = over === null ? -1 : rowIds.indexOf(over);
 
 	const dialogColumn = columnDialog?.column;
 	return (
 		<div
-			className="flex min-h-0 flex-1 flex-col"
+			className={`flex min-h-0 flex-1 flex-col ${moving ? "**:cursor-grabbing" : ""}`}
+			onPointerDown={startPress}
 			onDragStartCapture={(event) => {
 				// react-data-grid starts a column drag without data, and Firefox starts no drag without it.
 				const { target } = event;
@@ -192,19 +405,61 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 				<p className="px-4 py-8 text-center text-neutral-500">{m.noColumns}</p>
 			) : (
 				<DataGrid
-					className="rdg-light min-h-0 flex-1"
+					ref={gridRef}
+					// A drag across cells selects cells, not their text.
+					className="rdg-light min-h-0 flex-1 select-none"
 					aria-label={sheet.name}
 					columns={columns}
 					rows={rows}
 					rowHeight={ROW_HEIGHT}
 					headerRowHeight={ROW_HEIGHT}
-					rowClass={({ row }) => {
-						if (dragged === null || row.id !== over)
-							return row.id === dragged ? "group/row opacity-50" : "group/row";
-						// The dragged row takes this place: after this row from above, before it from below.
-						return rowIds.indexOf(dragged) < rowIds.indexOf(row.id)
-							? "group/row *:shadow-[inset_0_-2px_0_var(--color-blue-500)]"
-							: "group/row *:shadow-[inset_0_2px_0_var(--color-blue-500)]";
+					rowClass={(_row, rowIdx) => {
+						if (!moving || block === null) return "group/row";
+						if (rowIdx >= block.top && rowIdx <= block.bottom) return "group/row opacity-50";
+						if (rowIdx !== overIndex) return "group/row";
+						// The moved rows take this place: after this row from above, before it from below.
+						return rowIdx > block.bottom ? "group/row row-drop-after" : "group/row row-drop-before";
+					}}
+					onActivePositionChange={({ row, column }) => {
+						// A press sets the selection itself. The keyboard takes it along with the active cell.
+						if (press !== null) return;
+						const columnId = ColumnIdSchema.safeParse(column?.key);
+						if (row === undefined) setSelection(null);
+						else if (columnId.success)
+							setSelection({
+								kind: "cells",
+								anchor: { rowId: row.row.id, columnId: columnId.data },
+								focus: { rowId: row.row.id, columnId: columnId.data },
+							});
+						else setSelection({ kind: "rows", anchor: row.row.id, focus: row.row.id });
+					}}
+					onCellKeyDown={(args, event) => {
+						if (args.mode !== "ACTIVE") return;
+						const command = event.ctrlKey || event.metaKey;
+						if (command && event.key.toLowerCase() === "a") {
+							event.preventGridDefault();
+							event.preventDefault();
+							setSelection({ kind: "all" });
+							return;
+						}
+						// The grid would open the cell editor for the pasted text. The paste goes to the selection.
+						if (command && event.key.toLowerCase() === "v") event.preventGridDefault();
+						const step = ARROWS[event.key];
+						if (!event.shiftKey || command || step === undefined || selection === null) return;
+						// Shift and an arrow key grow the selection, and the active cell stays where it is.
+						event.preventGridDefault();
+						event.preventDefault();
+						const next = extended(selection, sheet, step[0], step[1]);
+						setSelection(next);
+						if (next.kind === "all") return;
+						const rowId = next.kind === "rows" ? next.focus : next.focus.rowId;
+						const columnId = next.kind === "rows" ? undefined : next.focus.columnId;
+						gridRef.current?.scrollToCell({
+							rowIdx: rowIds.indexOf(rowId),
+							...(columnId === undefined
+								? {}
+								: { idx: sheet.columns.findIndex((column) => column.id === columnId) + 1 }),
+						});
 					}}
 					getRowKey={(row) => row.row.id}
 					onRowsChange={(changed, { indexes }) => {
@@ -235,32 +490,6 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 						noRowsFallback: (
 							<p className="col-span-full px-4 py-6 text-center text-neutral-400">{m.noRows}</p>
 						),
-						// Drop handlers only during a row drag, so the memoized rows stay unchanged otherwise.
-						renderRow: (key, props) => {
-							const target = props.row.row.id;
-							if (dragged === null || dragged === target)
-								return <GridRowView key={key} {...props} />;
-							return (
-								<GridRowView
-									key={key}
-									{...props}
-									onDragOver={(event) => {
-										event.preventDefault();
-										setOver(target);
-									}}
-									onDragLeave={(event) => {
-										const to = event.relatedTarget;
-										if (!(to instanceof Node && event.currentTarget.contains(to)))
-											setOver((current) => (current === target ? null : current));
-									}}
-									onDrop={(event) => {
-										event.preventDefault();
-										moveRow(dragged, target);
-										endDrag();
-									}}
-								/>
-							);
-						},
 					}}
 				/>
 			)}

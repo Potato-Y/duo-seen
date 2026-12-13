@@ -136,7 +136,9 @@ const en = {
 	moveRight: "Move right",
 	moveUp: "Move up",
 	moveDown: "Move down",
-	dragRow: "Drag to move the row",
+	selectAll: "Select all cells",
+	pasteCut: (count: number) =>
+		`The sheet has no column for the last ${count} pasted ${count === 1 ? "column" : "columns"}, so they were left out.`,
 	changeType: "Change type",
 	changeTypeTitle: (name: string, type: string) => `Change "${name}" to ${type}?`,
 	changeTypeBody:
@@ -340,7 +342,8 @@ const ko: Messages = {
 	moveRight: "오른쪽으로 이동",
 	moveUp: "위로 이동",
 	moveDown: "아래로 이동",
-	dragRow: "끌어서 행 이동",
+	selectAll: "모든 셀 선택",
+	pasteCut: (count) => `붙여넣을 열이 부족하여 오른쪽 ${count}개 열은 제외했습니다.`,
 	changeType: "유형 바꾸기",
 	changeTypeTitle: (name, type) => `"${name}" 열을 ${type} 유형으로 바꿀까요?`,
 	changeTypeBody:

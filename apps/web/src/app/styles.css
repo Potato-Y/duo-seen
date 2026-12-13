@@ -25,6 +25,37 @@ html {
 	}
 }
 
+/*
+ * The grid's own styles are in a cascade layer that comes after Tailwind's, so a utility class
+ * cannot change a property that the grid sets. These rules are in no layer, and they can.
+ */
+.rdg .cell-selected {
+	background-color: oklch(97% 0.014 254.604);
+}
+
+.rdg .row-header {
+	padding-inline: 4px;
+}
+
+/* Whole rows are selected: a drag on one of these headers moves the rows. */
+.rdg .row-header-selected {
+	background-color: oklch(93.2% 0.032 255.585);
+	cursor: grab;
+}
+
+.rdg .corner {
+	padding: 0;
+}
+
+/* Where moved rows land: before or after this row. */
+.rdg .row-drop-before > * {
+	box-shadow: inset 0 2px 0 oklch(62.3% 0.214 259.815);
+}
+
+.rdg .row-drop-after > * {
+	box-shadow: inset 0 -2px 0 oklch(62.3% 0.214 259.815);
+}
+
 /* react-data-grid reads these variables. */
 .rdg {
 	--rdg-border-color: oklch(92.2% 0 0);
