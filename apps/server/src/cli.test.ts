@@ -1,8 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
 import type { Workbook } from "@duo-seen/core";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,8 +25,11 @@ function cleanEnv(): NodeJS.ProcessEnv {
 	);
 }
 
-function launch(dir: string): { child: ChildProcess; output: () => string; exit: Promise<number> } {
-	const child = spawn(process.execPath, [CLI, "--port", "0", "--data-dir", dir], {
+function launch(
+	dir: string,
+	flags: string[] = [],
+): { child: ChildProcess; output: () => string; exit: Promise<number> } {
+	const child = spawn(process.execPath, [CLI, "--port", "0", "--data-dir", dir, ...flags], {
 		env: cleanEnv(),
 	});
 	running.push(child);
@@ -39,8 +44,8 @@ function launch(dir: string): { child: ChildProcess; output: () => string; exit:
 	return { child, output: () => text, exit };
 }
 
-async function start(dir = dataDir): Promise<Server> {
-	const { child, output, exit } = launch(dir);
+async function start(dir = dataDir, flags: string[] = []): Promise<Server> {
+	const { child, output, exit } = launch(dir, flags);
 	for (;;) {
 		const base = /MCP: +(http:\/\/\S+)\/mcp/.exec(output())?.[1];
 		if (base !== undefined) return { base, child, output };
@@ -397,5 +402,276 @@ describe("responses", () => {
 			"utf8",
 		);
 		expect(snapshot).toBe(`${BOM}_id,Name\r\nr1,=HYPERLINK(1)\r\n`);
+	});
+});
+
+/** The files of a zip archive, by name, as text. Reads the central directory. */
+function unzip(zip: Buffer): Map<string, string> {
+	const files = new Map<string, string>();
+	const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+	let offset = zip.readUInt32LE(end + 16);
+	for (let count = zip.readUInt16LE(end + 10); count > 0; count -= 1) {
+		const method = zip.readUInt16LE(offset + 10);
+		const size = zip.readUInt32LE(offset + 20);
+		const nameLength = zip.readUInt16LE(offset + 28);
+		const skip = zip.readUInt16LE(offset + 30) + zip.readUInt16LE(offset + 32);
+		const local = zip.readUInt32LE(offset + 42);
+		const name = zip.toString("utf8", offset + 46, offset + 46 + nameLength);
+		const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+		const data = zip.subarray(start, start + size);
+		files.set(name, (method === 8 ? inflateRawSync(data) : data).toString("utf8"));
+		offset += 46 + nameLength + skip;
+	}
+	return files;
+}
+
+/** A GET with a `Host` header of our choosing, which `fetch` does not allow. */
+function statusWithHost(server: Server, host: string): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const url = new URL(`${server.base}/api/session`);
+		const req = request(
+			{ hostname: url.hostname, port: url.port, path: url.pathname, headers: { host } },
+			(response) => {
+				response.resume();
+				resolve(response.statusCode ?? 0);
+			},
+		);
+		req.on("error", reject);
+		req.end();
+	});
+}
+
+describe("the guard in front of every route", () => {
+	it("requires the token when the server is started with --require-token", async () => {
+		const server = await start(dataDir, ["--require-token"]);
+		const token = (await readFile(join(dataDir, "token"), "utf8")).trim();
+		const get = (path: string, headers: Record<string, string> = {}) =>
+			fetch(`${server.base}${path}`, { headers });
+
+		expect((await get("/api/workbooks")).status).toBe(401);
+		expect((await get("/mcp")).status).toBe(401);
+		expect((await get("/api/workbooks", { authorization: "Bearer wrong" })).status).toBe(401);
+		expect((await get("/api/workbooks", { authorization: `Bearer ${token}` })).status).toBe(200);
+		expect((await get(`/api/workbooks?token=${token}`)).status).toBe(200);
+
+		// Opening the page with the token in the address sets a cookie, and the cookie is enough.
+		const page = await get(`/?token=${token}`);
+		const cookie = page.headers.get("set-cookie") ?? "";
+		expect(cookie).toContain("HttpOnly");
+		expect(cookie).toContain("SameSite=Strict");
+		const pair = cookie.split(";")[0] ?? "";
+		expect((await get("/api/workbooks", { cookie: pair })).status).toBe(200);
+	});
+
+	it("needs no token on loopback by default", async () => {
+		const server = await start();
+		expect((await api(server, "/api/workbooks")).status).toBe(200);
+	});
+
+	it("answers 403 to a Host that does not name this server", async () => {
+		const server = await start();
+		expect(await statusWithHost(server, "evil.example")).toBe(403);
+		expect(await statusWithHost(server, new URL(server.base).host)).toBe(200);
+	});
+
+	it("answers 415 to a body that is not JSON, which is what a cross-site form sends", async () => {
+		const server = await start();
+		const response = await fetch(`${server.base}/api/workbooks`, {
+			method: "POST",
+			headers: { "content-type": "text/plain" },
+			body: JSON.stringify({ title: "from a form" }),
+		});
+		expect(response.status).toBe(415);
+		expect(await (await api(server, "/api/workbooks")).json()).toEqual([]);
+	});
+});
+
+describe("MCP tools", () => {
+	async function tool(client: Client, name: string, args: Record<string, unknown> = {}) {
+		const result = await client.callTool({ name, arguments: args });
+		return { text: textOf(result), isError: result.isError === true };
+	}
+
+	it("cover a whole session: schema, rows, body, reads, and deletes", async () => {
+		const server = await start();
+		const client = await connectMcp(server);
+		const created = await tool(client, "create_workbook", {
+			title: "Suppliers",
+			sheets: [{ name: "Makers", columns: [{ name: "Name", type: "text" }] }],
+			reason: "Start the supplier research",
+		});
+		const id = /workbook (\S+)/.exec(created.text)?.[1] ?? "";
+		expect(id).toMatch(/^suppliers-/);
+
+		const edited = await tool(client, "edit_workbook", {
+			workbook: id,
+			reason: "Add the columns for the comparison",
+			actions: [
+				{ action: "set_info", info: "Compare the makers." },
+				{
+					action: "add_column",
+					sheet: "Makers",
+					name: "Country",
+					type: "select",
+					options: ["KR", "CN"],
+				},
+				{ action: "add_column", sheet: "Makers", name: "Revenue", type: "number" },
+				{ action: "rename_sheet", sheet: "Makers", name: "Companies" },
+			],
+		});
+		expect(edited.isError).toBe(false);
+
+		const rows = [
+			{ cells: { Name: "LG", Country: "KR", Revenue: 33.7 } },
+			{ cells: { Name: "CATL", Country: "CN", Revenue: 76.2 } },
+			{ cells: { Name: "SK On", Country: "KR", Revenue: 12.9 } },
+		];
+		await tool(client, "write_rows", {
+			workbook: id,
+			sheet: "Companies",
+			rows,
+			reason: "First pass",
+		});
+		const body = { root: "t", elements: { t: { type: "Text", props: { text: "LG detail" } } } };
+		const wrote = await tool(client, "write_body", {
+			workbook: id,
+			sheet: "Companies",
+			row_id: "r1",
+			body,
+			reason: "Add the detail page for LG",
+		});
+		expect(wrote.text).toBe("rev 4");
+
+		expect(
+			(await tool(client, "read_body", { workbook: id, sheet: "Companies", row_id: "r1" })).text,
+		).toBe(JSON.stringify(body));
+		expect(
+			(await tool(client, "read_body", { workbook: id, sheet: "Companies", row_id: "r2" })).text,
+		).toBe("Row r2 has no body.");
+		expect((await tool(client, "describe_body_format")).text).toContain("- Text {text: string}");
+
+		const overview = await tool(client, "get_workbook", { workbook: id });
+		expect(overview.text).toContain("Compare the makers.");
+		expect(overview.text).toContain('Sheet s1 "Companies" (3 rows)');
+		expect(overview.text).toContain("- Country (select: KR, CN)");
+
+		const filtered = await tool(client, "read_rows", {
+			workbook: id,
+			sheet: "Companies",
+			columns: ["Name", "Revenue"],
+			filter: { Country: "kr" },
+		});
+		expect(filtered.text).toBe(
+			"_id,_body,Name,Revenue\r\nr1,1,LG,33.7\r\nr3,,SK On,12.9\r\nrows 1-2 of 2 matched (sheet has 3) | rev 4",
+		);
+		const searched = await tool(client, "read_rows", {
+			workbook: id,
+			sheet: "s1",
+			search: "catl",
+			columns: ["Name"],
+		});
+		expect(searched.text).toContain("r2,,CATL");
+		expect(searched.text).toContain("rows 1-1 of 1 matched");
+		const byId = await tool(client, "read_rows", {
+			workbook: id,
+			sheet: "Companies",
+			row_ids: ["r3"],
+			columns: ["Name"],
+		});
+		expect(byId.text).toContain("r3,,SK On");
+
+		const deleted = await tool(client, "delete_rows", {
+			workbook: id,
+			sheet: "Companies",
+			row_ids: ["r2"],
+			reason: "CATL is out of scope",
+		});
+		expect(deleted.text).toBe("rev 5");
+		expect((await tool(client, "list_workbooks")).text).toContain("| Suppliers | rev 5 |");
+		expect((await tool(client, "list_workbooks")).text).toContain("Companies (2 rows)");
+		await client.close();
+	});
+
+	it("reject names and titles that are empty or too long, as the HTTP API does", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const attempts = [
+			await tool(client, "edit_workbook", {
+				workbook: id,
+				reason: "x",
+				actions: [{ action: "add_sheet", name: "   " }],
+			}),
+			await tool(client, "edit_workbook", {
+				workbook: id,
+				reason: "x",
+				actions: [{ action: "set_title", title: "" }],
+			}),
+			await tool(client, "edit_workbook", {
+				workbook: id,
+				reason: "x",
+				actions: [{ action: "add_column", sheet: "Sheet 1", name: "n".repeat(101), type: "text" }],
+			}),
+			await tool(client, "write_rows", {
+				workbook: id,
+				sheet: "Sheet 1",
+				rows: [{ cells: { Name: "c".repeat(50_001) } }],
+				reason: "x",
+			}),
+		];
+		expect(attempts.map((attempt) => attempt.isError)).toEqual([true, true, true, true]);
+		const state = await getWorkbook(server, id);
+		expect(state.rev).toBe(1);
+		expect(state.sheets.map((sheet) => sheet.name)).toEqual(["Sheet 1"]);
+		await client.close();
+	});
+
+	it("say that older changes exist when get_changes shows only the latest", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		for (const name of ["a", "b", "c"]) await addRow(server, id, name);
+		const client = await connectMcp(server);
+		const latest = (await tool(client, "get_changes", { workbook: id, limit: 2 })).text.split("\n");
+		expect(latest[0]).toBe(
+			"Showing the latest changes, from rev 3. For earlier ones, pass since_rev (0 starts at the first).",
+		);
+		expect(latest.slice(1).map((line) => line.split(" | ")[0])).toEqual(["rev 3", "rev 4"]);
+		const all = (await tool(client, "get_changes", { workbook: id, since_rev: 0 })).text.split(
+			"\n",
+		);
+		expect(all.map((line) => line.split(" | ")[0])).toEqual(["rev 1", "rev 2", "rev 3", "rev 4"]);
+		await client.close();
+	});
+});
+
+describe("exports", () => {
+	it("hold the cells and leave out the row bodies", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const body = {
+			root: "t",
+			elements: { t: { type: "Text", props: { text: "BODY-ONLY-TEXT" } } },
+		};
+		const inputs = [
+			{ op: "column.add", sheetId: "s1", name: "Founded", type: "date" },
+			{ op: "row.add", sheetId: "s1", cells: { c1: "=cmd|x", c2: "2020-12-01" }, body },
+		];
+		expect((await api(server, `/api/workbooks/${id}/changes`, { inputs })).status).toBe(200);
+
+		const csv = await (await api(server, `/api/workbooks/${id}/sheets/s1/export.csv`)).text();
+		expect(csv).toContain("'=cmd|x,2020-12-01");
+		expect(csv).not.toContain("BODY-ONLY-TEXT");
+
+		const xlsx = await api(server, `/api/workbooks/${id}/export.xlsx`);
+		const files = unzip(Buffer.from(await xlsx.arrayBuffer()));
+		const everything = [...files.values()].join("\n");
+		expect(everything).toContain("=cmd|x");
+		expect(everything).not.toContain("BODY-ONLY-TEXT");
+		// The formula-looking text is a string cell, and the date is a number with a date format.
+		const sheet = files.get("xl/worksheets/sheet1.xml") ?? "";
+		expect(sheet).toMatch(/<c r="A2"[^>]*t="s"/);
+		expect(sheet).toContain("<v>44166</v>");
+		expect(sheet).not.toContain("<f>");
+		expect([...files.keys()].some((name) => name.startsWith("docProps"))).toBe(false);
 	});
 });

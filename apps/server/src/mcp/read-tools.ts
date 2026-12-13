@@ -261,6 +261,12 @@ export function registerReadTools(
 				if (since !== undefined && full && lastShown !== undefined) {
 					lines.push(`More changes may follow: call again with since_rev ${lastShown}.`);
 				}
+				const firstShown = kept.at(0)?.rev;
+				if (since === undefined && firstShown !== undefined && firstShown > 1) {
+					lines.unshift(
+						`Showing the latest changes, from rev ${firstShown}. For earlier ones, pass since_rev (0 starts at the first).`,
+					);
+				}
 				return lines.join("\n") || `No changes after rev ${since ?? 0}.`;
 			}),
 	);

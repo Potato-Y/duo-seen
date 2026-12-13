@@ -3,9 +3,7 @@ import {
 	DomainError,
 	type ErrorCode,
 	MAX_REASON_LENGTH,
-	MAX_TITLE_LENGTH,
 	notFound,
-	OpInputsSchema,
 	type SheetId,
 	SheetIdSchema,
 	type WorkbookId,
@@ -49,9 +47,10 @@ const STATUS = {
 	conflict: 409,
 } as const satisfies Record<ErrorCode, number>;
 
-const CreateBody = z.object({ title: z.string().trim().min(1).max(MAX_TITLE_LENGTH) });
+// The service checks the title and the inputs, for MCP as well. Routes check only the envelope.
+const CreateBody = z.object({ title: z.string() });
 const ChangesBody = z.object({
-	inputs: OpInputsSchema,
+	inputs: z.array(z.unknown()),
 	reason: z.string().max(MAX_REASON_LENGTH).nullable().optional(),
 });
 const RestoreBody = z.object({ rev: z.int().positive() });

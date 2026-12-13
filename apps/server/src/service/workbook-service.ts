@@ -9,8 +9,10 @@ import {
 	findSheet,
 	invalid,
 	MAX_REASON_LENGTH,
+	MAX_TITLE_LENGTH,
 	notFound,
 	type OpInput,
+	OpInputsSchema,
 	prepare,
 	prepareCreate,
 	prepareRestore,
@@ -22,6 +24,7 @@ import {
 	type WorkbookId,
 	workbookIdFrom,
 } from "@duo-seen/core";
+import * as z from "zod";
 import { workbookToXlsx } from "../export/xlsx.ts";
 import type { ChangeListener, WorkbookStore } from "../store/workbook-store.ts";
 
@@ -58,6 +61,18 @@ const SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
 function randomSuffix(): string {
 	return Array.from(randomBytes(4), (byte) => SUFFIX_ALPHABET[byte % 36]).join("");
+}
+
+const TitleSchema = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
+
+/**
+ * Checks what a client sent, for HTTP and MCP alike. `prepare` relies on this: names are
+ * trimmed and not empty, and every length is within its limit.
+ */
+function parsed<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
+	const result = schema.safeParse(value);
+	if (!result.success) throw invalid(`Invalid ${what}. ${z.prettifyError(result.error)}`);
+	return result.data;
 }
 
 function assertCan(caller: Caller, action: Action): void {
@@ -105,14 +120,18 @@ export function createWorkbookService(store: WorkbookStore) {
 		/** Creates a workbook. Without `inputs` it gets one sheet with one text column. */
 		async createWorkbook(
 			caller: Caller,
-			request: { title: string; inputs?: readonly OpInput[]; reason?: string | null },
+			request: { title: string; inputs?: readonly unknown[]; reason?: string | null },
 		): Promise<Workbook> {
 			assertCan(caller, "manage");
 			const reason = reasonOf(caller, request.reason);
-			const id = workbookIdFrom(request.title, randomSuffix());
-			const inputs = request.inputs ?? [DEFAULT_SHEET];
+			const title = parsed(TitleSchema, request.title, "title");
+			const id = workbookIdFrom(title, randomSuffix());
+			const inputs: readonly OpInput[] =
+				request.inputs === undefined
+					? [DEFAULT_SHEET]
+					: parsed(OpInputsSchema, request.inputs, "input");
 			return store.create(id, (ts) => ({
-				...prepareCreate(emptyWorkbook(id, request.title, ts), inputs),
+				...prepareCreate(emptyWorkbook(id, title, ts), inputs),
 				actor: caller.actor,
 				reason,
 			}));
@@ -127,11 +146,12 @@ export function createWorkbookService(store: WorkbookStore) {
 		async write(
 			caller: Caller,
 			id: WorkbookId,
-			inputs: readonly OpInput[],
+			sent: readonly unknown[],
 			reason?: string | null,
 		): Promise<Change | null> {
 			assertCan(caller, "write");
 			const text = reasonOf(caller, reason);
+			const inputs = parsed(OpInputsSchema, sent, "input");
 			const annotations = inputs.flatMap((input) =>
 				input.op === "change.annotate" ? [input] : [],
 			);
