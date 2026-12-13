@@ -80,3 +80,12 @@ export function workbookToMove(
 	const workbook = workbooks.find((candidate) => candidate.id === id);
 	return workbook === undefined || workbook.folder === folder ? null : workbook;
 }
+
+/**
+ * The folder that a drop of the folder `path` on `folder` moves, or `null` when the drop sends
+ * nothing: the folder is already there, or it would go into itself or below itself.
+ */
+export function folderToMove(path: string, folder: string): string | null {
+	const stays = path === ROOT_FOLDER || parentFolder(path) === folder || isInFolder(folder, path);
+	return stays ? null : path;
+}

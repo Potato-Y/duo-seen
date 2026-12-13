@@ -659,15 +659,18 @@ try {
 	});
 	const TITLE = "전기차 배터리 시장 조사";
 	// A mouse drag of puppeteer fires no drag event in headless Firefox, so the page dispatches the
-	// events that a drag fires, with one DataTransfer, as the browser would. With `hold` the workbook
-	// stays over the point for a second and is not dropped. Returns whether the folder row under the
-	// point was marked and is open.
-	const dragTo = async (point, hold = false) => {
+	// events that a drag fires, with one DataTransfer, as the browser would. With `hold` the item
+	// stays over the point for a second and is not dropped. `source` is the dragged row: the
+	// workbook, or a folder by its name. Returns whether the folder row under the point was marked
+	// and is open.
+	const WORKBOOK_ROW = { selector: "nav a", text: TITLE };
+	const folderSource = (name) => ({ selector: "nav button[aria-expanded]", text: name });
+	const dragTo = async (point, hold = false, source = WORKBOOK_ROW) => {
 		const seen = await page.evaluate(
-			async (t, x, y, h) => {
+			async (from, x, y, h) => {
 				const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
-				const link = [...document.querySelectorAll("nav a")].find(
-					(a) => a.textContent.trim() === t,
+				const link = [...document.querySelectorAll(from.selector)].find(
+					(el) => el.textContent.trim() === from.text,
 				);
 				const dataTransfer = new DataTransfer();
 				const fire = (target, type) =>
@@ -696,7 +699,7 @@ try {
 				fire(link, "dragend");
 				return { marked, open: row?.querySelector("button[aria-expanded=true]") != null };
 			},
-			TITLE,
+			source,
 			point.x,
 			point.y,
 			hold,
@@ -752,6 +755,46 @@ try {
 		"a drop on the folder that holds the workbook sends no move",
 		before === 2 && moves.length === before && (await folderOf()) === "",
 		`${before} then ${moves.length}`,
+	);
+
+	// The person drags a folder: to the top level, into another folder, and to places that move
+	// nothing. "배터리" is inside "연구" here, and it is there again at the end.
+	const foldersNow = async () => (await libraryNow()).folders;
+	/** The name of the folder whose row holds the folder `name` in the tree, "" at the top level. */
+	const treeParentOf = (name) =>
+		page.evaluate((n) => {
+			const row = [...document.querySelectorAll("nav button[aria-expanded]")].find(
+				(button) => button.textContent.trim() === n,
+			);
+			const parent = row?.closest("li")?.parentElement?.closest("li");
+			return parent?.querySelector("button[aria-expanded]")?.textContent.trim() ?? "";
+		}, name);
+	await dragTo(await topLevel(), false, folderSource("배터리"));
+	check(
+		"a folder dragged to the top level is listed there, in the tree and on the server",
+		(await foldersNow()).includes("배터리") &&
+			!(await foldersNow()).includes("연구/배터리") &&
+			(await treeParentOf("배터리")) === "",
+		`${(await foldersNow()).join(" ")} | ${await treeParentOf("배터리")}`,
+	);
+	await dragTo(await folderRow("연구"), false, folderSource("배터리"));
+	check(
+		"a folder dragged onto a folder moves into it, in the tree and on the server",
+		(await foldersNow()).includes("연구/배터리") && (await treeParentOf("배터리")) === "연구",
+		`${(await foldersNow()).join(" ")} | ${await treeParentOf("배터리")}`,
+	);
+	const folderMoves = moves.length;
+	const onItself = await dragTo(await folderRow("배터리"), false, folderSource("배터리"));
+	const onParent = await dragTo(await folderRow("연구"), false, folderSource("배터리"));
+	const intoChild = await dragTo(await folderRow("배터리"), false, folderSource("연구"));
+	check(
+		"a folder dropped on itself, on the folder that holds it, or into its own folder sends no move",
+		folderMoves === 4 &&
+			moves.length === folderMoves &&
+			!onItself.marked &&
+			!onParent.marked &&
+			!intoChild.marked,
+		`${folderMoves} then ${moves.length} ${JSON.stringify([onItself, onParent, intoChild])}`,
 	);
 
 	// Reorder: the person moves columns and sheets with the menu and by drag, on a workbook of

@@ -38,7 +38,13 @@ import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu } from "../../shared/ui/menu.tsx";
 import { PromptDialog } from "../../shared/ui/prompt-dialog.tsx";
 import { useStoredState } from "../../shared/use-stored-state.ts";
-import { buildTree, moveTargets, type TreeNode, workbookToMove } from "./build-tree.ts";
+import {
+	buildTree,
+	folderToMove,
+	moveTargets,
+	type TreeNode,
+	workbookToMove,
+} from "./build-tree.ts";
 import { reloadLibrary, useLibrary } from "./library-store.ts";
 import { MoveDialog } from "./move-dialog.tsx";
 
@@ -53,8 +59,9 @@ type Dialog =
 	| { readonly kind: "delete"; readonly workbook: WorkbookSummary };
 
 const OPEN_FOLDERS_KEY = "duo-seen:open-folders";
-/** Our own drag data type, so that a drag of a file or of text is not taken for a workbook. */
+/** Our own drag data types, so that a drag of a file or of text is not taken for a workbook or a folder. */
 const WORKBOOK_DRAG_TYPE = "application/x-duo-seen-workbook";
+const FOLDER_DRAG_TYPE = "application/x-duo-seen-folder";
 
 function parseOpen(stored: unknown): readonly string[] {
 	return Array.isArray(stored) ? stored.filter((path) => typeof path === "string") : [];
@@ -88,8 +95,8 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 	const tree = useMemo(() => (library === null ? null : buildTree(library)), [library]);
 	const [openFolders, setOpenFolders] = useStoredState(OPEN_FOLDERS_KEY, parseOpen);
 	const [dialog, setDialog] = useState<Dialog | null>(null);
-	/** The workbook that this tree drags, and the folder under the pointer that takes the drop. */
-	const [dragging, setDragging] = useState<WorkbookSummary | null>(null);
+	/** The workbook or the folder that this tree drags, and the folder under the pointer that takes the drop. */
+	const [dragging, setDragging] = useState<Movable | null>(null);
 	const [over, setOver] = useState<string | null>(null);
 	const currentFolder = library?.workbooks.find((workbook) => workbook.id === currentId)?.folder;
 
@@ -112,7 +119,7 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 			...(into === ROOT_FOLDER || openFolders.includes(into) ? [] : [into]),
 		]);
 
-	// A closed folder opens when a workbook is held over it for a moment.
+	// A closed folder opens when a dragged item is held over it for a moment.
 	const closedOver = over !== null && over !== ROOT_FOLDER && !isOpen(over) ? over : null;
 	useEffect(() => {
 		if (closedOver === null) return;
@@ -143,12 +150,21 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 		);
 	};
 
-	/** Makes an element take a dropped workbook into `folder`. The innermost folder wins. */
+	const carriesItem = (event: DragEvent) =>
+		event.dataTransfer.types.includes(WORKBOOK_DRAG_TYPE) ||
+		event.dataTransfer.types.includes(FOLDER_DRAG_TYPE);
+	/** Whether a drop of this tree's own drag on `folder` would move nothing. */
+	const staysIn = (folder: string) =>
+		dragging !== null &&
+		(dragging.kind === "workbook"
+			? dragging.workbook.folder === folder
+			: folderToMove(dragging.path, folder) === null);
+	/** Makes an element take a dropped workbook or folder into `folder`. The innermost folder wins. */
 	const dropInto = (folder: string) => ({
 		onDragOver: (event: DragEvent) => {
-			if (!event.dataTransfer.types.includes(WORKBOOK_DRAG_TYPE)) return;
+			if (!carriesItem(event)) return;
 			event.stopPropagation();
-			if (dragging?.folder === folder) {
+			if (staysIn(folder)) {
 				setOver(null);
 				return;
 			}
@@ -157,15 +173,24 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 			setOver(folder);
 		},
 		onDrop: (event: DragEvent) => {
-			if (!event.dataTransfer.types.includes(WORKBOOK_DRAG_TYPE)) return;
+			if (!carriesItem(event)) return;
 			event.preventDefault();
 			event.stopPropagation();
 			setOver(null);
+			const path = folderToMove(event.dataTransfer.getData(FOLDER_DRAG_TYPE), folder);
+			if (path !== null) {
+				moveTo({ kind: "folder", path }, folder);
+				return;
+			}
 			const id = event.dataTransfer.getData(WORKBOOK_DRAG_TYPE);
 			const workbook = library === null ? null : workbookToMove(library.workbooks, id, folder);
 			if (workbook !== null) moveTo({ kind: "workbook", workbook }, folder);
 		},
 	});
+	const endDrag = () => {
+		setDragging(null);
+		setOver(null);
+	};
 
 	const renderNodes = (nodes: readonly TreeNode[], depth: number): ReactNode =>
 		nodes.map((node) => {
@@ -185,12 +210,9 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 								onDragStart={(event) => {
 									event.dataTransfer.setData(WORKBOOK_DRAG_TYPE, workbook.id);
 									event.dataTransfer.effectAllowed = "move";
-									setDragging(workbook);
+									setDragging({ kind: "workbook", workbook });
 								}}
-								onDragEnd={() => {
-									setDragging(null);
-									setOver(null);
-								}}
+								onDragEnd={endDrag}
 								className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-1 ${FOCUS}`}
 								style={indent}
 							>
@@ -239,6 +261,13 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 						<button
 							type="button"
 							aria-expanded={open}
+							draggable
+							onDragStart={(event) => {
+								event.dataTransfer.setData(FOLDER_DRAG_TYPE, node.path);
+								event.dataTransfer.effectAllowed = "move";
+								setDragging({ kind: "folder", path: node.path });
+							}}
+							onDragEnd={endDrag}
 							className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-1 text-left ${FOCUS}`}
 							style={indent}
 							onClick={() => toggle(node.path)}

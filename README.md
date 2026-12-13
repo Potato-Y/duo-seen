@@ -11,7 +11,7 @@ It runs on your own PC and stores each workbook as plain files, so you can read 
 - An info area at the top of each workbook holds its goal or notes, in Markdown.
 - An agent must give a reason for every edit. The timeline shows who changed what and why.
 - You can restore the workbook to any earlier revision. A restore is itself an entry in the timeline, so nothing is lost.
-- Workbooks live in folders. A tree beside the open workbook lets you move between them, and you drag a workbook onto a folder to move it.
+- Workbooks live in folders. A tree beside the open workbook lets you move between them, and you drag a workbook or a folder onto a folder to move it.
 - You drag a column header or a sheet tab to change the order. You drag across the row numbers to select rows, then drag the selected rows to move them.
 - You drag across cells to select them, then copy and paste as in a spreadsheet: into another sheet, or to and from Excel. The corner of the table selects every cell.
 - A workbook exports to XLSX or CSV, and to HTML with the row bodies: one file, or a zip of small pages that an AI agent can read one at a time.

@@ -1,9 +1,9 @@
 // The real mouse and keyboard in Chrome. `e2e/run.mjs` runs in Firefox, whose headless mode never
-// fires `drop` for a mouse drag, so it sends the drag events of a workbook, a column, and a sheet
-// tab from a script. That cannot show that a press on the element starts a drag at all: a menu
-// that opened on pointer down once kept column drags from starting. This script presses, moves,
-// and releases the mouse for those drags, and repeats the selection, copy, and paste checks in
-// a second browser.
+// fires `drop` for a mouse drag, so it sends the drag events of a workbook, a folder, a column,
+// and a sheet tab from a script. That cannot show that a press on the element starts a drag at
+// all: a menu that opened on pointer down once kept column drags from starting. This script
+// presses, moves, and releases the mouse for those drags, and repeats the selection, copy, and
+// paste checks in a second browser.
 //
 // Run `npm run build` first, then `npm run e2e:drag`.
 // DUO_SEEN_E2E_CHROME is the path of the Chrome binary. Default: /opt/google/chrome/chrome.
@@ -50,6 +50,7 @@ async function api(path, body) {
 }
 
 await api("/api/folders", { path: "Research" });
+await api("/api/folders", { path: "Archive" });
 const { id } = await api("/api/workbooks", { title: "Drag check" });
 const path = `/api/workbooks/${encodeURIComponent(id)}`;
 await api(`${path}/changes`, {
@@ -104,9 +105,40 @@ try {
 		folder === "Research",
 		folder,
 	);
+	await drag(
+		await byText("main button[aria-expanded]", "Archive"),
+		await byText("main button[aria-expanded]", "Research"),
+	);
+	const folders = (await api("/api/workbooks")).folders.join(", ");
+	check(
+		"a folder dragged with the mouse onto a folder moves into it",
+		folders === "Research, Research/Archive",
+		folders,
+	);
 
 	await page.goto(`${base}/w/${encodeURIComponent(id)}`);
 	await page.waitForSelector(".rdg-row");
+
+	// A folder out of its folder, onto the empty part of the sidebar.
+	const nested = await (await byText("nav button[aria-expanded]", "Archive")).boundingBox();
+	const sidebar = await (await page.$("nav > div")).boundingBox();
+	await page.mouse.move(nested.x + nested.width / 2, nested.y + nested.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(nested.x + nested.width / 2 + 6, nested.y + nested.height / 2 + 6, {
+		steps: 3,
+	});
+	await page.mouse.move(sidebar.x + sidebar.width / 2, sidebar.y + sidebar.height - 20, {
+		steps: 12,
+	});
+	await sleep(150);
+	await page.mouse.up();
+	await sleep(500);
+	const topLevel = (await api("/api/workbooks")).folders.join(", ");
+	check(
+		"a folder dragged with the mouse to the empty part of the sidebar moves to the top level",
+		topLevel === "Archive, Research",
+		topLevel,
+	);
 
 	// A column header onto another.
 	await drag(

@@ -40,7 +40,7 @@ Run these from the repository root.
 - It needs Firefox. Set `DUO_SEEN_E2E_BROWSER` to the binary when it is not at `/usr/bin/firefox`.
 - It tests `apps/server/dist`, not the source. Build first.
 - CI does not run it yet.
-- Headless Firefox never fires `drop` for a mouse drag. `e2e/run.mjs` sends the drag events of a workbook, a column header, and a sheet tab from a script, which cannot show that a press starts a drag. After a change to one of those drags, run `npm run e2e:drag` as well: it drags with the real mouse in headless Chrome. It needs Chrome. Set `DUO_SEEN_E2E_CHROME` to the binary when it is not at `/opt/google/chrome/chrome`.
+- Headless Firefox never fires `drop` for a mouse drag. `e2e/run.mjs` sends the drag events of a workbook, a folder, a column header, and a sheet tab from a script, which cannot show that a press starts a drag. After a change to one of those drags, run `npm run e2e:drag` as well: it drags with the real mouse in headless Chrome. It needs Chrome. Set `DUO_SEEN_E2E_CHROME` to the binary when it is not at `/opt/google/chrome/chrome`.
 - The grid follows the pointer itself to select cells and rows and to move rows, with no drag events. Both scripts use the real mouse for those.
 
 ## Commits
