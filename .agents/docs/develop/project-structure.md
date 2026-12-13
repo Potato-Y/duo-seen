@@ -70,11 +70,13 @@ Folders follow features.
 | `features/grid/` | The table, one renderer and one editor per column type, the column menu. `selection.ts` holds the selection and the inputs of a paste and of a row move. `clipboard.ts` reads and writes the tab separated text of the clipboard. |
 | `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |
 | `features/timeline/` | The timeline panel, description editing, restore. |
-| `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. `move.ts` holds the one rule of a drop: the dragged item takes the place of its target. |
+| `features/settings/` | The settings page at `/settings`, with the choice of language, and `SettingsLink`, the gear that opens it from the home page and from the sidebar. |
+| `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. `move.ts` holds the one rule of a drop: the dragged item takes the place of its target. `language.ts` decides the page language. |
 
 - A feature imports from `shared/` and from `@duo-seen/core`. A feature imports another feature only through that feature's `index.ts`.
 - `shared/` imports no feature.
-- Every user-visible string lives in `shared/messages.ts`, in English and in Korean.
+- Every user-visible string lives in `shared/messages.ts`. Add each new string to both `en` and `ko`.
+- `messages.ts` reads the language once, at load, from `currentLanguage()` in `shared/language.ts`: the choice stored on the settings page, else the first browser language that the app has, else English. A new choice reloads the page, so `m`, `LOCALE`, and every `Intl` formatter built from it stay constants.
 
 ## Where new code goes
 
