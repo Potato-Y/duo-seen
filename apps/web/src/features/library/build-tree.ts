@@ -67,3 +67,16 @@ export function moveTargets(tree: readonly TreeNode[], moving: string | null): M
 	visit(tree);
 	return targets;
 }
+
+/**
+ * The workbook that a drop of `id` on `folder` moves, or `null` when the drop sends nothing: the id
+ * is not in the library, or the workbook is already in that folder.
+ */
+export function workbookToMove(
+	workbooks: readonly WorkbookSummary[],
+	id: string,
+	folder: string,
+): WorkbookSummary | null {
+	const workbook = workbooks.find((candidate) => candidate.id === id);
+	return workbook === undefined || workbook.folder === folder ? null : workbook;
+}

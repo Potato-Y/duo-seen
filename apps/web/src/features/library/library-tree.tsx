@@ -18,7 +18,7 @@ import {
 	Pencil,
 	Trash2,
 } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type DragEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import {
 	createFolder,
 	createWorkbook,
@@ -38,7 +38,7 @@ import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu } from "../../shared/ui/menu.tsx";
 import { PromptDialog } from "../../shared/ui/prompt-dialog.tsx";
 import { useStoredState } from "../../shared/use-stored-state.ts";
-import { buildTree, moveTargets, type TreeNode } from "./build-tree.ts";
+import { buildTree, moveTargets, type TreeNode, workbookToMove } from "./build-tree.ts";
 import { reloadLibrary, useLibrary } from "./library-store.ts";
 import { MoveDialog } from "./move-dialog.tsx";
 
@@ -53,6 +53,8 @@ type Dialog =
 	| { readonly kind: "delete"; readonly workbook: WorkbookSummary };
 
 const OPEN_FOLDERS_KEY = "duo-seen:open-folders";
+/** Our own drag data type, so that a drag of a file or of text is not taken for a workbook. */
+const WORKBOOK_DRAG_TYPE = "application/x-duo-seen-workbook";
 
 function parseOpen(stored: unknown): readonly string[] {
 	return Array.isArray(stored) ? stored.filter((path) => typeof path === "string") : [];
@@ -76,6 +78,7 @@ async function run(action: () => Promise<unknown>): Promise<boolean> {
 }
 
 const ROW = "group flex items-center gap-0.5 rounded-md pr-0.5 text-sm";
+const DROP_MARK = "bg-blue-100 text-blue-900 ring-2 ring-inset ring-blue-400";
 const ROW_MENU =
 	"size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
@@ -85,6 +88,9 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 	const tree = useMemo(() => (library === null ? null : buildTree(library)), [library]);
 	const [openFolders, setOpenFolders] = useStoredState(OPEN_FOLDERS_KEY, parseOpen);
 	const [dialog, setDialog] = useState<Dialog | null>(null);
+	/** The workbook that this tree drags, and the folder under the pointer that takes the drop. */
+	const [dragging, setDragging] = useState<WorkbookSummary | null>(null);
+	const [over, setOver] = useState<string | null>(null);
 	const currentFolder = library?.workbooks.find((workbook) => workbook.id === currentId)?.folder;
 
 	// The folders above the current workbook are always open.
@@ -105,6 +111,14 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 			...openFolders.map((path) => (isInFolder(path, from) ? to + path.slice(from.length) : path)),
 			...(into === ROOT_FOLDER || openFolders.includes(into) ? [] : [into]),
 		]);
+
+	// A closed folder opens when a workbook is held over it for a moment.
+	const closedOver = over !== null && over !== ROOT_FOLDER && !isOpen(over) ? over : null;
+	useEffect(() => {
+		if (closedOver === null) return;
+		const timer = setTimeout(() => setOpenFolders([...openFolders, closedOver]), 600);
+		return () => clearTimeout(timer);
+	}, [closedOver, openFolders, setOpenFolders]);
 
 	const newWorkbook = async (folder: string) => {
 		let id: WorkbookId | undefined;
@@ -129,6 +143,30 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 		);
 	};
 
+	/** Makes an element take a dropped workbook into `folder`. The innermost folder wins. */
+	const dropInto = (folder: string) => ({
+		onDragOver: (event: DragEvent) => {
+			if (!event.dataTransfer.types.includes(WORKBOOK_DRAG_TYPE)) return;
+			event.stopPropagation();
+			if (dragging?.folder === folder) {
+				setOver(null);
+				return;
+			}
+			event.preventDefault();
+			event.dataTransfer.dropEffect = "move";
+			setOver(folder);
+		},
+		onDrop: (event: DragEvent) => {
+			if (!event.dataTransfer.types.includes(WORKBOOK_DRAG_TYPE)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			setOver(null);
+			const id = event.dataTransfer.getData(WORKBOOK_DRAG_TYPE);
+			const workbook = library === null ? null : workbookToMove(library.workbooks, id, folder);
+			if (workbook !== null) moveTo({ kind: "workbook", workbook }, folder);
+		},
+	});
+
 	const renderNodes = (nodes: readonly TreeNode[], depth: number): ReactNode =>
 		nodes.map((node) => {
 			const indent = { paddingLeft: `${4 + depth * 14}px` };
@@ -143,6 +181,16 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 							<Link
 								href={workbookPath(workbook.id)}
 								aria-current={current ? "page" : undefined}
+								draggable
+								onDragStart={(event) => {
+									event.dataTransfer.setData(WORKBOOK_DRAG_TYPE, workbook.id);
+									event.dataTransfer.effectAllowed = "move";
+									setDragging(workbook);
+								}}
+								onDragEnd={() => {
+									setDragging(null);
+									setOver(null);
+								}}
 								className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-1 ${FOCUS}`}
 								style={indent}
 							>
@@ -184,8 +232,10 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 			}
 			const open = isOpen(node.path);
 			return (
-				<li key={node.path}>
-					<div className={`${ROW} text-neutral-700 hover:bg-neutral-100`}>
+				<li key={node.path} {...dropInto(node.path)}>
+					<div
+						className={`${ROW} ${over === node.path ? DROP_MARK : "text-neutral-700 hover:bg-neutral-100"}`}
+					>
 						<button
 							type="button"
 							aria-expanded={open}
@@ -269,7 +319,15 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 	const close = (open: boolean) => !open && setDialog(null);
 
 	return (
-		<div className="flex flex-col gap-1">
+		// biome-ignore lint/a11y/noStaticElementInteractions: a drop target only. The menu's "move to" is the keyboard way.
+		<div
+			className={`flex min-h-full flex-col gap-1 rounded-md ${over === ROOT_FOLDER ? "bg-blue-50 ring-2 ring-inset ring-blue-400" : ""}`}
+			{...dropInto(ROOT_FOLDER)}
+			onDragLeave={(event) => {
+				const to = event.relatedTarget;
+				if (!(to instanceof Node && event.currentTarget.contains(to))) setOver(null);
+			}}
+		>
 			<div className="flex justify-end gap-0.5">
 				<IconButton label={m.newWorkbook} onClick={() => void newWorkbook(ROOT_FOLDER)}>
 					<FilePlus size={16} />
