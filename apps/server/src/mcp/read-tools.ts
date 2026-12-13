@@ -2,6 +2,7 @@ import {
 	type Column,
 	describeBodyCatalog,
 	EN_SUMMARY,
+	estimateTokens,
 	formatCell,
 	type Row,
 	type Sheet,
@@ -11,15 +12,7 @@ import {
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import type { Caller, WorkbookService } from "../service/workbook-service.ts";
-import {
-	columnOf,
-	estimateTokens,
-	oneLine,
-	rowIdOf,
-	sheetOf,
-	textResult,
-	workbookIdOf,
-} from "./format.ts";
+import { columnOf, oneLine, rowIdOf, sheetOf, textResult, workbookIdOf } from "./format.ts";
 
 const READ_ONLY = { readOnlyHint: true };
 
@@ -106,16 +99,24 @@ export function registerReadTools(
 	server.registerTool(
 		"list_workbooks",
 		{
-			description: "List every workbook: id, title, rev, last update, and sheets with row counts.",
+			description:
+				"List workbooks, newest first: id, title, folder, rev, last update, and sheets with row counts. Pass folder to list only that folder and the folders inside it.",
+			inputSchema: z.object({
+				folder: z.string().optional().describe("A folder path such as research/batteries."),
+			}),
 			annotations: READ_ONLY,
 		},
-		(ctx) =>
+		(args, ctx) =>
 			textResult(async () => {
-				const workbooks = await service.listWorkbooks(caller(ctx));
-				if (workbooks.length === 0) return "No workbooks yet. Create one with create_workbook.";
+				const { workbooks } = await service.listWorkbooks(caller(ctx), args.folder);
+				if (workbooks.length === 0) {
+					return args.folder === undefined
+						? "No workbooks yet. Create one with create_workbook."
+						: `No workbooks in /${args.folder}.`;
+				}
 				const all = workbooks.map((workbook) => {
 					const sheets = workbook.sheets.map((sheet) => `${sheet.name} (${sheet.rows} rows)`);
-					return `${workbook.id} | ${workbook.title} | rev ${workbook.rev} | updated ${workbook.updatedAt} | ${sheets.join(", ")}`;
+					return `${workbook.id} | ${workbook.title} | /${workbook.folder} | rev ${workbook.rev} | updated ${workbook.updatedAt} | ${sheets.join(", ")}`;
 				});
 				// The list is newest first, so the cut drops the workbooks that changed longest ago.
 				const lines = withinBudget(all, (line) => line, "first");
@@ -129,7 +130,7 @@ export function registerReadTools(
 		"get_workbook",
 		{
 			description:
-				"Get a workbook's title, rev, info text, and per sheet its id, name, row count, and columns with types and options. Call this before reading or writing rows.",
+				"Get a workbook's title, folder, rev, info text, and per sheet its id, name, row count, and columns with types and options. Call this before reading or writing rows.",
 			inputSchema: z.object({
 				workbook: z.string().describe("The workbook id."),
 				max_info_chars: z
@@ -142,9 +143,12 @@ export function registerReadTools(
 		},
 		(args, ctx) =>
 			textResult(async () => {
-				const state = await service.getWorkbook(caller(ctx), workbookIdOf(args.workbook));
+				const { workbook: state, folder } = await service.getWorkbookWithFolder(
+					caller(ctx),
+					workbookIdOf(args.workbook),
+				);
 				const lines = [
-					`${state.title} | id ${state.id} | rev ${state.rev} | updated ${state.updatedAt}`,
+					`${state.title} | id ${state.id} | folder /${folder} | rev ${state.rev} | updated ${state.updatedAt}`,
 				];
 				const info = cut(state.info, args.max_info_chars);
 				lines.push(info === "" ? "Info: (empty)" : `Info:\n${info}`);

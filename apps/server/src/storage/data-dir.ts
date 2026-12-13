@@ -3,49 +3,230 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { type WorkbookId, WorkbookIdSchema } from "@duo-seen/core";
+import {
+	DomainError,
+	type FolderPath,
+	FolderPathSchema,
+	folderName,
+	folderNames,
+	invalid,
+	isInFolder,
+	MAX_FOLDER_DEPTH,
+	notFound,
+	parentFolder,
+	ROOT_FOLDER,
+	type WorkbookId,
+	WorkbookIdSchema,
+} from "@duo-seen/core";
 import * as z from "zod";
 
 // The layout of a data directory (data-format.md): server.lock, token, workbooks/, trash/.
+// Under workbooks/ every directory with a change log is a workbook, and every directory with
+// neither a change log nor a manifest is a folder (ADR 0013). Only a `FolderPath` and a
+// `WorkbookId` are joined onto the data directory.
 
-export function workbookDir(dataDir: string, id: WorkbookId): string {
-	return join(dataDir, "workbooks", id);
+const ROOT: FolderPath = FolderPathSchema.parse(ROOT_FOLDER);
+
+function folderDir(dataDir: string, folder: FolderPath): string {
+	return join(dataDir, "workbooks", ...folderNames(folder));
 }
 
-export function logFile(dataDir: string, id: WorkbookId): string {
-	return join(workbookDir(dataDir, id), "changes.jsonl");
+export function workbookDir(dataDir: string, folder: FolderPath, id: WorkbookId): string {
+	return join(folderDir(dataDir, folder), id);
 }
 
-export function hasWorkbook(dataDir: string, id: WorkbookId): boolean {
-	return existsSync(logFile(dataDir, id));
+export function logFile(dir: string): string {
+	return join(dir, "changes.jsonl");
 }
 
-/** The ids of every workbook folder that holds a change log. */
-export async function listWorkbookIds(dataDir: string): Promise<WorkbookId[]> {
-	const names = await readdir(join(dataDir, "workbooks")).catch(() => []);
-	return names.flatMap((name) => {
-		const id = WorkbookIdSchema.safeParse(name);
-		return id.success && hasWorkbook(dataDir, id.data) ? [id.data] : [];
-	});
+type Kind = "workbook" | "folder" | "other";
+
+function kindOf(dir: string): Kind {
+	if (existsSync(logFile(dir))) return "workbook";
+	return existsSync(join(dir, "workbook.json")) ? "other" : "folder";
 }
 
-/** Creates an empty workbook folder. Returns false when the folder exists already. */
-export async function createWorkbookDir(dataDir: string, id: WorkbookId): Promise<boolean> {
+function childOf(parent: FolderPath, name: string): FolderPath {
+	return FolderPathSchema.parse(parent === ROOT_FOLDER ? name : `${parent}/${name}`);
+}
+
+function parentOf(folder: FolderPath): FolderPath {
+	return FolderPathSchema.parse(parentFolder(folder));
+}
+
+function label(folder: FolderPath): string {
+	return `/${folder}`;
+}
+
+export type Tree = {
+	/** Every folder, parents before children. */
+	readonly folders: FolderPath[];
+	readonly workbooks: Map<WorkbookId, FolderPath>;
+};
+
+/** Reads the folders and workbooks under `workbooks/`. A second workbook with a known id is skipped. */
+export async function readTree(dataDir: string): Promise<Tree> {
+	const tree: Tree = { folders: [], workbooks: new Map() };
+	async function visit(folder: FolderPath): Promise<void> {
+		const dir = folderDir(dataDir, folder);
+		const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+		entries.sort((a, b) => a.name.localeCompare(b.name));
+		for (const entry of entries) {
+			// A symbolic link is not followed: it could lead out of the data directory.
+			if (!entry.isDirectory()) continue;
+			const kind = kindOf(join(dir, entry.name));
+			if (kind === "workbook") {
+				const id = WorkbookIdSchema.safeParse(entry.name);
+				if (!id.success) continue;
+				const seen = tree.workbooks.get(id.data);
+				if (seen === undefined) tree.workbooks.set(id.data, folder);
+				else
+					console.warn(
+						`Skipped ${join(dir, entry.name)}: the workbook ${id.data} is in ${label(seen)} already.`,
+					);
+			} else if (kind === "folder") {
+				// A name differs from its path only in normalization: macOS keeps the NFD of Finder.
+				const child = FolderPathSchema.safeParse(
+					folder === ROOT_FOLDER ? entry.name : `${folder}/${entry.name}`,
+				);
+				if (!child.success || folderName(child.data) !== entry.name.normalize("NFC")) continue;
+				tree.folders.push(child.data);
+				await visit(child.data);
+			}
+		}
+	}
+	await visit(ROOT);
+	return tree;
+}
+
+/** The entry in `folder` whose name equals `name` without regard to case. */
+async function takenName(
+	dataDir: string,
+	folder: FolderPath,
+	name: string,
+): Promise<string | undefined> {
+	const names = await readdir(folderDir(dataDir, folder)).catch(() => []);
+	const wanted = name.toLowerCase();
+	return names.find((existing) => existing.normalize("NFC").toLowerCase() === wanted);
+}
+
+function nameTaken(folder: FolderPath, taken: string): DomainError {
+	return new DomainError("conflict", `The folder ${label(folder)} has "${taken}" already.`);
+}
+
+/**
+ * Creates a folder and its missing parents. Returns false when the folder exists already.
+ * Throws `conflict` when a name on the path is taken by something that is not that folder.
+ */
+export async function makeFolder(dataDir: string, folder: FolderPath): Promise<boolean> {
 	await mkdir(join(dataDir, "workbooks"), { recursive: true });
-	try {
-		await mkdir(workbookDir(dataDir, id));
-		return true;
-	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "EEXIST") return false;
-		throw error;
+	let path = ROOT;
+	let created = false;
+	for (const name of folderNames(folder)) {
+		const taken = await takenName(dataDir, path, name);
+		const next = childOf(path, name);
+		if (taken === undefined) {
+			await mkdir(folderDir(dataDir, next));
+			created = true;
+		} else if (taken !== name || kindOf(folderDir(dataDir, next)) !== "folder") {
+			throw nameTaken(path, taken);
+		}
+		path = next;
+	}
+	return created;
+}
+
+function assertFolder(dataDir: string, folder: FolderPath): void {
+	if (folder === ROOT_FOLDER)
+		throw new DomainError("invalid_input", "The root folder cannot change.");
+	const dir = folderDir(dataDir, folder);
+	if (!existsSync(dir) || kindOf(dir) !== "folder") {
+		throw notFound(`Unknown folder ${label(folder)}.`);
 	}
 }
 
+/** Renames or moves a folder with everything inside it. Missing parents of `to` are created. */
+export async function moveFolder(dataDir: string, from: FolderPath, to: FolderPath): Promise<void> {
+	assertFolder(dataDir, from);
+	const inside = (await readTree(dataDir)).folders.filter((folder) => isInFolder(folder, from));
+	const depth = Math.max(...inside.map((folder) => folderNames(folder).length));
+	if (folderNames(to).length + depth - folderNames(from).length > MAX_FOLDER_DEPTH) {
+		throw invalid(
+			`Folders can nest ${MAX_FOLDER_DEPTH} levels deep, and ${label(from)} holds folders that would go deeper.`,
+		);
+	}
+	const parent = parentOf(to);
+	const taken = await takenName(dataDir, parent, folderName(to));
+	// A rename that changes only the case finds the folder itself.
+	const itself = parent === parentOf(from) && taken === folderName(from);
+	if (taken !== undefined && !itself) throw nameTaken(parent, taken);
+	await makeFolder(dataDir, parent);
+	await rename(folderDir(dataDir, from), folderDir(dataDir, to));
+}
+
+const OS_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+
+/** Deletes an empty folder. Throws `conflict` with what it holds otherwise. */
+export async function deleteFolder(dataDir: string, folder: FolderPath): Promise<void> {
+	assertFolder(dataDir, folder);
+	const dir = folderDir(dataDir, folder);
+	// A file that the operating system put there on its own does not make a folder hold something.
+	const entries = (await readdir(dir, { withFileTypes: true })).filter(
+		(entry) => !(entry.isFile() && OS_FILES.has(entry.name)),
+	);
+	if (entries.length > 0) {
+		const held = entries.map((entry) => {
+			const kind = entry.isDirectory() ? kindOf(join(dir, entry.name)) : "file";
+			return `${entry.name} (${kind})`;
+		});
+		throw new DomainError(
+			"conflict",
+			`The folder ${label(folder)} is not empty. It still holds ${held.join(", ")}. Move or delete them first.`,
+		);
+	}
+	await rm(dir, { recursive: true });
+}
+
+/** Creates an empty workbook folder in `folder`, and the folder when it is missing. */
+export async function createWorkbookDir(
+	dataDir: string,
+	folder: FolderPath,
+	id: WorkbookId,
+): Promise<string> {
+	await makeFolder(dataDir, folder);
+	const taken = await takenName(dataDir, folder, id);
+	if (taken !== undefined) throw nameTaken(folder, taken);
+	const dir = workbookDir(dataDir, folder, id);
+	await mkdir(dir);
+	return dir;
+}
+
+/** Moves a workbook folder unchanged into another folder, which is created when it is missing. */
+export async function moveWorkbookDir(
+	dataDir: string,
+	id: WorkbookId,
+	from: FolderPath,
+	to: FolderPath,
+): Promise<void> {
+	if (from === to) {
+		throw new DomainError("conflict", `The workbook ${id} is in ${label(to)} already.`);
+	}
+	const taken = await takenName(dataDir, to, id);
+	if (taken !== undefined) throw nameTaken(to, taken);
+	await makeFolder(dataDir, to);
+	await rename(workbookDir(dataDir, from, id), workbookDir(dataDir, to, id));
+}
+
 /** Moves a workbook folder unchanged to `trash/<id>-<ts>/`. */
-export async function moveToTrash(dataDir: string, id: WorkbookId, ts: string): Promise<void> {
+export async function moveToTrash(
+	dataDir: string,
+	folder: FolderPath,
+	id: WorkbookId,
+	ts: string,
+): Promise<void> {
 	await mkdir(join(dataDir, "trash"), { recursive: true });
 	const stamp = ts.replace(/[-:.]/g, "");
-	await rename(workbookDir(dataDir, id), join(dataDir, "trash", `${id}-${stamp}`));
+	await rename(workbookDir(dataDir, folder, id), join(dataDir, "trash", `${id}-${stamp}`));
 }
 
 /** The access token, created with mode 0600 on first start. */

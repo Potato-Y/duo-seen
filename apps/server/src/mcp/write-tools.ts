@@ -175,13 +175,17 @@ export function registerWriteTools(
 		"create_workbook",
 		{
 			description:
-				"Create a workbook with a title, optional info text (Markdown), and sheets with columns. Without sheets it gets one sheet with a text column. Returns the id and the sheets.",
+				"Create a workbook with a title, optional info text (Markdown), and sheets with columns, in an optional folder. Without sheets it gets one sheet with a text column. Returns the id and the sheets.",
 			inputSchema: z.object({
 				title: z.string().trim().min(1).max(200),
 				info: z.string().optional(),
 				sheets: z
 					.array(z.object({ name: z.string(), columns: z.array(NewColumn).optional() }))
 					.optional(),
+				folder: z
+					.string()
+					.optional()
+					.describe("A folder path such as research/batteries. A missing folder is created."),
 				reason: Reason,
 			}),
 		},
@@ -200,6 +204,7 @@ export function registerWriteTools(
 				];
 				const state = await service.createWorkbook(caller(ctx), {
 					title: args.title,
+					folder: args.folder,
 					inputs,
 					reason: args.reason,
 				});
@@ -207,7 +212,8 @@ export function registerWriteTools(
 					(sheet) =>
 						`Sheet ${sheet.id} "${sheet.name}": ${sheet.columns.map((column) => column.name).join(", ")}`,
 				);
-				return [`Created workbook ${state.id} | rev ${state.rev}`, ...lines].join("\n");
+				const folder = args.folder === undefined ? "" : ` in /${args.folder}`;
+				return [`Created workbook ${state.id}${folder} | rev ${state.rev}`, ...lines].join("\n");
 			}),
 	);
 

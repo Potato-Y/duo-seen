@@ -6,8 +6,11 @@ import {
 	can,
 	DomainError,
 	emptyWorkbook,
+	type FolderPath,
+	FolderPathSchema,
 	findSheet,
 	invalid,
+	isInFolder,
 	MAX_REASON_LENGTH,
 	MAX_TITLE_LENGTH,
 	notFound,
@@ -25,8 +28,10 @@ import {
 	workbookIdFrom,
 } from "@duo-seen/core";
 import * as z from "zod";
+import { type HtmlLang, workbookToHtml, workbookToHtmlFiles } from "../export/html.ts";
 import { workbookToXlsx } from "../export/xlsx.ts";
-import type { ChangeListener, WorkbookStore } from "../store/workbook-store.ts";
+import { zip } from "../export/zip.ts";
+import type { ChangeListener, LibraryListener, WorkbookStore } from "../store/workbook-store.ts";
 
 // The functions that HTTP routes and MCP tools both call. Every rule about who may write what
 // lives here, so both paths obey it (ADR 0005, ADR 0011).
@@ -36,9 +41,17 @@ export type Caller = { readonly actor: Actor; readonly role: Role };
 export type WorkbookSummary = {
 	readonly id: WorkbookId;
 	readonly title: string;
+	readonly folder: FolderPath;
 	readonly rev: number;
 	readonly updatedAt: string;
 	readonly sheets: readonly { id: SheetId; name: string; rows: number }[];
+};
+
+export type Library = {
+	/** Every folder path, sorted, empty folders included. */
+	readonly folders: readonly FolderPath[];
+	/** Newest first. */
+	readonly workbooks: readonly WorkbookSummary[];
 };
 
 export type ChangeQuery = {
@@ -93,13 +106,29 @@ function reasonOf(caller: Caller, reason: string | null | undefined): string | n
 	return text === "" ? null : text;
 }
 
-function summarize(state: Workbook): WorkbookSummary {
+function summarize(state: Workbook, folder: FolderPath): WorkbookSummary {
 	const sheets = state.sheets.map((sheet) => ({
 		id: sheet.id,
 		name: sheet.name,
 		rows: sheet.rows.length,
 	}));
-	return { id: state.id, title: state.title, rev: state.rev, updatedAt: state.updatedAt, sheets };
+	const { id, title, rev, updatedAt } = state;
+	return { id, title, folder, rev, updatedAt, sheets };
+}
+
+/** Folder paths come from HTTP and MCP alike, so this is the one place that parses them (ADR 0013). */
+function folderOf(value: unknown): FolderPath {
+	const result = FolderPathSchema.safeParse(value);
+	if (!result.success) throw invalid(`Invalid folder path. ${z.prettifyError(result.error)}`);
+	return result.data;
+}
+
+/** A folder that is not the root. The root cannot be created, moved, or deleted. */
+function namedFolderOf(value: unknown): FolderPath {
+	const folder = folderOf(value);
+	if (folder === "")
+		throw invalid("A folder path needs at least one name, such as research/batteries.");
+	return folder;
 }
 
 export function createWorkbookService(store: WorkbookStore) {
@@ -111,26 +140,50 @@ export function createWorkbookService(store: WorkbookStore) {
 	return {
 		getWorkbook,
 
-		async listWorkbooks(caller: Caller): Promise<WorkbookSummary[]> {
+		/** Without `folder`, the whole tree. With it, that folder and the folders inside it. */
+		async listWorkbooks(caller: Caller, folder?: string): Promise<Library> {
 			assertCan(caller, "read");
-			const states = await store.list();
-			return states.map(summarize).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+			const within = folder === undefined ? undefined : folderOf(folder);
+			const library = await store.list();
+			const inside = (path: FolderPath) => within === undefined || isInFolder(path, within);
+			const workbooks = library.workbooks
+				.filter((workbook) => inside(workbook.folder))
+				.map(({ state, folder }) => summarize(state, folder))
+				.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+			return { folders: library.folders.filter(inside).sort(), workbooks };
 		},
 
-		/** Creates a workbook. Without `inputs` it gets one sheet with one text column. */
+		async getWorkbookWithFolder(
+			caller: Caller,
+			id: WorkbookId,
+		): Promise<{ workbook: Workbook; folder: FolderPath }> {
+			const workbook = await getWorkbook(caller, id);
+			return { workbook, folder: await store.locate(id) };
+		},
+
+		/**
+		 * Creates a workbook in `folder`, which is created when it is missing. Without `inputs` it
+		 * gets one sheet with one text column.
+		 */
 		async createWorkbook(
 			caller: Caller,
-			request: { title: string; inputs?: readonly unknown[]; reason?: string | null },
+			request: {
+				title: string;
+				folder?: string | undefined;
+				inputs?: readonly unknown[];
+				reason?: string | null;
+			},
 		): Promise<Workbook> {
 			assertCan(caller, "manage");
 			const reason = reasonOf(caller, request.reason);
 			const title = parsed(TitleSchema, request.title, "title");
+			const folder = folderOf(request.folder ?? "");
 			const id = workbookIdFrom(title, randomSuffix());
 			const inputs: readonly OpInput[] =
 				request.inputs === undefined
 					? [DEFAULT_SHEET]
 					: parsed(OpInputsSchema, request.inputs, "input");
-			return store.create(id, (ts) => ({
+			return store.create(id, folder, (ts) => ({
 				...prepareCreate(emptyWorkbook(id, title, ts), inputs),
 				actor: caller.actor,
 				reason,
@@ -140,6 +193,41 @@ export function createWorkbookService(store: WorkbookStore) {
 		async deleteWorkbook(caller: Caller, id: WorkbookId): Promise<void> {
 			assertCan(caller, "manage");
 			await store.delete(id);
+		},
+
+		/** Moves a workbook into `folder`, which is created when it is missing. */
+		async moveWorkbook(caller: Caller, id: WorkbookId, folder: string): Promise<FolderPath> {
+			assertCan(caller, "manage");
+			const to = folderOf(folder);
+			await store.moveWorkbook(id, to);
+			return to;
+		},
+
+		async createFolder(caller: Caller, path: string): Promise<FolderPath> {
+			assertCan(caller, "manage");
+			const folder = namedFolderOf(path);
+			await store.createFolder(folder);
+			return folder;
+		},
+
+		/** Renames or moves a folder with everything in it. `to` is the whole new path. */
+		async moveFolder(caller: Caller, from: string, to: string): Promise<FolderPath> {
+			assertCan(caller, "manage");
+			const source = namedFolderOf(from);
+			const target = namedFolderOf(to);
+			// A rename that changes only the case stays at its place in the tree.
+			if (isInFolder(target, source) && target.toLowerCase() !== source.toLowerCase()) {
+				throw invalid(`A folder cannot move into itself: /${target} is inside /${source}.`);
+			}
+			if (target === source) throw invalid(`The folder /${source} is at /${target} already.`);
+			await store.moveFolder(source, target);
+			return target;
+		},
+
+		/** Deletes an empty folder. */
+		async deleteFolder(caller: Caller, path: string): Promise<void> {
+			assertCan(caller, "manage");
+			await store.deleteFolder(namedFolderOf(path));
 		},
 
 		/** Writes the inputs as one change. Returns `null` when they change nothing. */
@@ -208,6 +296,33 @@ export function createWorkbookService(store: WorkbookStore) {
 		): Promise<() => void> {
 			assertCan(caller, "read");
 			return store.subscribe(id, since, listener);
+		},
+
+		/** Calls `listener` whenever the tree of folders and workbooks changes. */
+		subscribeLibrary(caller: Caller, listener: LibraryListener): () => void {
+			assertCan(caller, "read");
+			return store.onLibrary(listener);
+		},
+
+		/** The workbook as one HTML file, with the row bodies (ADR 0014). */
+		async exportHtml(
+			caller: Caller,
+			id: WorkbookId,
+			lang: HtmlLang,
+		): Promise<{ title: string; html: string }> {
+			const state = await getWorkbook(caller, id);
+			return { title: state.title, html: workbookToHtml(state, lang) };
+		},
+
+		/** The workbook as a zip of small HTML pages, with the row bodies (ADR 0014). */
+		async exportHtmlZip(
+			caller: Caller,
+			id: WorkbookId,
+			lang: HtmlLang,
+		): Promise<{ title: string; data: Buffer }> {
+			const state = await getWorkbook(caller, id);
+			const files = workbookToHtmlFiles(state, lang);
+			return { title: state.title, data: zip(files, new Date(state.updatedAt)) };
 		},
 
 		async exportXlsx(caller: Caller, id: WorkbookId): Promise<{ title: string; data: Buffer }> {
