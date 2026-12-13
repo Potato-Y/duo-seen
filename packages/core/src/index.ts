@@ -11,6 +11,18 @@ export {
 export { formatCell, isSafeUrl, type ParsedCell, parseCell } from "./column-types.ts";
 export { type SheetCsvOptions, sheetToCsv, sheetToRecords, toCsv } from "./csv.ts";
 export { DomainError, type ErrorCode, invalid, notFound } from "./errors.ts";
+export {
+	type FolderPath,
+	FolderPathSchema,
+	folderName,
+	folderNameProblem,
+	folderNames,
+	isInFolder,
+	MAX_FOLDER_DEPTH,
+	MAX_FOLDER_NAME_LENGTH,
+	parentFolder,
+	ROOT_FOLDER,
+} from "./folders.ts";
 export { slugify, workbookIdFrom } from "./ids.ts";
 export {
 	type Actor,
