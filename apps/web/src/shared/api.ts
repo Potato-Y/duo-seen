@@ -47,7 +47,8 @@ export type Library = z.infer<typeof LibrarySchema>;
 const FolderResultSchema = z.object({ path: z.string() });
 
 const ChangeResultSchema = z.object({ change: ChangeSchema.nullable() });
-const SessionSchema = z.object({ actor: ActorSchema });
+// `web` is missing in the answer of a server from before the build check.
+const SessionSchema = z.object({ actor: ActorSchema, web: z.string().nullable().optional() });
 export type Session = z.infer<typeof SessionSchema>;
 
 function workbookPath(id: WorkbookId): string {
@@ -79,7 +80,10 @@ async function parsed<T>(
 	init?: { method: string; body: unknown },
 ) {
 	const response = await request(path, init);
-	return schema.parse(await response.json());
+	const result = schema.safeParse(await response.json().catch(() => null));
+	// An answer in another shape means that the page and the server are from different builds.
+	if (!result.success) throw new ApiError("unexpected_response", m.unexpectedResponse);
+	return result.data;
 }
 
 export function errorMessage(error: unknown): string {

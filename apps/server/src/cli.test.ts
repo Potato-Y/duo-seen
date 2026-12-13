@@ -405,6 +405,16 @@ describe("responses", () => {
 		await response.body?.cancel();
 	});
 
+	it("report in the session that this server has no web build, when it runs from source", async () => {
+		const server = await start();
+		const session = (await (await api(server, "/api/session")).json()) as Record<string, unknown>;
+		expect(session).toMatchObject({
+			actor: { kind: "user", name: "owner" },
+			role: "owner",
+			web: null,
+		});
+	});
+
 	it("carry a content security policy that allows scripts from this server only", async () => {
 		const server = await start();
 		const response = await api(server, "/api/session");

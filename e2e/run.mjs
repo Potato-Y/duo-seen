@@ -158,6 +158,19 @@ try {
 		policy.includes("default-src 'self'"),
 	);
 	check("the list shows the workbook", await has("main a", "전기차 배터리 시장 조사"));
+	// The page and the server are from one build, so the page shows no warning about it.
+	const builds = await page.evaluate(async () => ({
+		page: document.querySelector("script[type=module][src]").getAttribute("src").split("/").at(-1),
+		server: (await fetch("/api/session").then((r) => r.json())).web,
+		warning: [...document.querySelectorAll("[role=alert]")].some((el) =>
+			el.textContent.includes("버전이 다릅니다"),
+		),
+	}));
+	check(
+		"the server reports the web build that the page runs, and the page shows no version warning",
+		builds.page === builds.server && !builds.warning,
+		JSON.stringify(builds),
+	);
 
 	// The create button works without a title. It used to be disabled and silent.
 	await page.click("main form button[type=submit]");

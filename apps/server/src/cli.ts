@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import pkg from "../package.json" with { type: "json" };
@@ -23,6 +23,11 @@ async function main(): Promise<void> {
 	const mcp = createMcpEndpoint(service, pkg.version);
 	// The web build sits in `public/` next to the running file: dist/public in the package.
 	const publicDir = fileURLToPath(new URL("./public", import.meta.url));
+	// The entry script of the web build that this process started with. A page compares it with
+	// its own script, so a page and a server from different builds notice each other.
+	const webBuild = existsSync(publicDir)
+		? (/assets\/([\w.-]+\.js)/.exec(readFileSync(`${publicDir}/index.html`, "utf8"))?.[1] ?? null)
+		: null;
 	let isAllowedHost = (_host: string) => false;
 
 	const app = createApp({
@@ -30,6 +35,7 @@ async function main(): Promise<void> {
 		mcp: (request) => mcp.fetch(request),
 		publicDir: existsSync(publicDir) ? publicDir : undefined,
 		version: pkg.version,
+		webBuild,
 		token,
 		allowedOrigins: new Set(config.allowedOrigins),
 		isAllowedHost: (host) => isAllowedHost(host),

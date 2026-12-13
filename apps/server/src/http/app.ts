@@ -22,6 +22,8 @@ export type AppOptions = GuardOptions & {
 	/** The folder of the web build, or `undefined` when it is missing. */
 	readonly publicDir: string | undefined;
 	readonly version: string;
+	/** The entry script of the web build in `publicDir`, or `null` without one. */
+	readonly webBuild: string | null;
 };
 
 const KEEP_ALIVE_MS = 25_000;
@@ -165,7 +167,12 @@ export function createApp(options: AppOptions): Hono {
 	});
 
 	app.get("/api/session", (c) =>
-		c.json({ actor: OWNER.actor, role: OWNER.role, version: options.version }),
+		c.json({
+			actor: OWNER.actor,
+			role: OWNER.role,
+			version: options.version,
+			web: options.webBuild,
+		}),
 	);
 	app.get("/api/workbooks", async (c) => c.json(await service.listWorkbooks(OWNER)));
 	app.post("/api/workbooks", async (c) => {

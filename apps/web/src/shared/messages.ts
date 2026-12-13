@@ -45,6 +45,11 @@ const en = {
 	close: "Close",
 	create: "Create",
 	networkError: "Could not reach the server.",
+	unexpectedResponse:
+		"The server answered in a form that this page does not know. Restart the server, then reload the page.",
+	buildMismatch:
+		"This page and the running server are from different versions. Restart the server, then reload the page.",
+	reload: "Reload",
 	loading: "Loading…",
 
 	workbooks: "Workbooks",
@@ -241,6 +246,11 @@ const ko: Messages = {
 	close: "닫기",
 	create: "만들기",
 	networkError: "서버에 연결할 수 없습니다.",
+	unexpectedResponse:
+		"서버의 응답 형식이 이 화면과 맞지 않습니다. 서버를 다시 시작한 뒤 페이지를 새로고침하세요.",
+	buildMismatch:
+		"이 화면과 실행 중인 서버의 버전이 다릅니다. 서버를 다시 시작한 뒤 페이지를 새로고침하세요.",
+	reload: "새로고침",
 	loading: "불러오는 중…",
 
 	workbooks: "워크북",
