@@ -52,6 +52,24 @@ function insertAfter<T extends { id: string }>(
 	return [...list.slice(0, index + 1), item, ...list.slice(index + 1)];
 }
 
+/** Moves the item with `id` to follow `after`, or to the front when `after` is `null`. */
+function moveAfter<T extends { id: string }>(
+	list: readonly T[],
+	id: string,
+	after: string | null,
+	what: string,
+): T[] {
+	const item = list.find((existing) => existing.id === id);
+	if (item === undefined) throw new ReplayError(`Unknown ${what} ${id}.`);
+	if (after === id) throw new ReplayError(`Cannot move ${what} ${id} after itself.`);
+	return insertAfter(
+		list.filter((existing) => existing.id !== id),
+		item,
+		after,
+		what,
+	);
+}
+
 function without<V>(record: Readonly<Record<string, V>>, key: string): Record<string, V> {
 	const { [key]: _removed, ...rest } = record;
 	return rest;
@@ -106,6 +124,8 @@ export function applyOp(state: Workbook, op: Op): Workbook {
 			}
 			return { ...state, sheets };
 		}
+		case "sheet.move":
+			return { ...state, sheets: moveAfter(state.sheets, op.sheetId, op.after, "sheet") };
 		case "column.add": {
 			const next = bumpOptions(bump(state.next, "column", op.column.id), op.column);
 			const updated = updateSheet(state, op.sheetId, (sheet) => ({
@@ -143,6 +163,11 @@ export function applyOp(state: Workbook, op: Op): Workbook {
 				);
 				return { ...sheet, columns, rows };
 			});
+		case "column.move":
+			return updateSheet(state, op.sheetId, (sheet) => ({
+				...sheet,
+				columns: moveAfter(sheet.columns, op.columnId, op.after, "column"),
+			}));
 		case "row.add": {
 			const updated = updateSheet(state, op.sheetId, (sheet) => ({
 				...sheet,

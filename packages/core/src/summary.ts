@@ -10,9 +10,11 @@ export type SummaryMessages = {
 	sheetAdded(sheet: string): string;
 	sheetRenamed(from: string, to: string): string;
 	sheetDeleted(sheet: string): string;
+	sheetMoved(sheet: string): string;
 	columnAdded(sheet: string, column: string): string;
 	columnChanged(sheet: string, column: string): string;
 	columnDeleted(sheet: string, column: string): string;
+	columnMoved(sheet: string, column: string): string;
 	rowsAdded(sheet: string, rows: readonly string[]): string;
 	rowUpdated(sheet: string, row: string, fields: string): string;
 	rowsDeleted(sheet: string, rows: readonly string[]): string;
@@ -35,9 +37,11 @@ export const EN_SUMMARY: SummaryMessages = {
 	sheetAdded: (sheet) => `Added the sheet "${sheet}"`,
 	sheetRenamed: (from, to) => `Renamed the sheet "${from}" to "${to}"`,
 	sheetDeleted: (sheet) => `Deleted the sheet "${sheet}"`,
+	sheetMoved: (sheet) => `Moved the sheet "${sheet}"`,
 	columnAdded: (sheet, column) => `${sheet}: added the column "${column}"`,
 	columnChanged: (sheet, column) => `${sheet}: changed the column "${column}"`,
 	columnDeleted: (sheet, column) => `${sheet}: deleted the column "${column}"`,
+	columnMoved: (sheet, column) => `${sheet}: moved the column "${column}"`,
 	rowsAdded: (sheet, rows) => `${sheet}: added ${rowList(rows, "row")}`,
 	rowUpdated: (sheet, row, fields) => `${sheet}: updated "${row}" (${fields})`,
 	rowsDeleted: (sheet, rows) => `${sheet}: deleted ${rowList(rows, "row")}`,
@@ -94,6 +98,8 @@ function describeOp(
 			return major(m.sheetRenamed(op.prev.name, op.set.name));
 		case "sheet.delete":
 			return major(m.sheetDeleted(name(op.sheetId)));
+		case "sheet.move":
+			return major(m.sheetMoved(name(op.sheetId)));
 		case "column.add":
 			return major(m.columnAdded(name(op.sheetId), op.column.name));
 		case "column.update": {
@@ -103,6 +109,8 @@ function describeOp(
 		}
 		case "column.delete":
 			return major(m.columnDeleted(name(op.sheetId), name(op.columnId)));
+		case "column.move":
+			return major(m.columnMoved(name(op.sheetId), name(op.columnId)));
 		case "row.update": {
 			const prev = new Map(Object.entries(op.prev));
 			const changed = Object.entries(op.set);

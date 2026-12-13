@@ -2,27 +2,35 @@
 	"id": "test",
 	"title": "Battery makers 2026",
 	"info": "# Goal\n\nCompare suppliers.",
-	"rev": 18,
+	"rev": 22,
 	"createdAt": "2026-01-01T00:01:00.000Z",
-	"updatedAt": "2026-01-01T00:18:00.000Z",
+	"updatedAt": "2026-01-01T00:22:00.000Z",
 	"sheets": [
+		{
+			"id": "s3",
+			"name": "Archive",
+			"columns": [
+				{
+					"id": "c10",
+					"name": "Item",
+					"type": "text"
+				}
+			],
+			"rows": [],
+			"bodies": {}
+		},
 		{
 			"id": "s1",
 			"name": "Companies",
 			"columns": [
 				{
-					"id": "c1",
-					"name": "Name",
+					"id": "c2",
+					"name": "Price",
 					"type": "text"
 				},
 				{
-					"id": "c9",
-					"name": "Ranking",
-					"type": "number"
-				},
-				{
-					"id": "c2",
-					"name": "Price",
+					"id": "c1",
+					"name": "Name",
 					"type": "text"
 				},
 				{
@@ -49,6 +57,11 @@
 							"name": "Done"
 						}
 					]
+				},
+				{
+					"id": "c9",
+					"name": "Ranking",
+					"type": "number"
 				},
 				{
 					"id": "c6",
@@ -94,8 +107,8 @@
 		}
 	],
 	"next": {
-		"sheet": 3,
-		"column": 10,
+		"sheet": 4,
+		"column": 11,
 		"row": 5,
 		"option": 7
 	},

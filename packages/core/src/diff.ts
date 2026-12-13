@@ -29,6 +29,21 @@ function diffRow(sheet: Sheet, target: Sheet, current: Row, wanted: Row): Op[] {
 	return [{ op: "row.update", sheetId: target.id, rowId: wanted.id, set, prev }];
 }
 
+/**
+ * The order of the ids that survive the deletes, kept up to date while a diff adds and moves
+ * items. Before item `index` of the target is handled, the first `index` ids are in target order.
+ */
+function orderOf<Id extends string>(ids: Id[]) {
+	return {
+		isAt: (index: number, id: Id) => ids[index] === id,
+		place(index: number, id: Id): void {
+			const at = ids.indexOf(id);
+			if (at !== -1) ids.splice(at, 1);
+			ids.splice(index, 0, id);
+		},
+	};
+}
+
 function diffSheet(sheet: Sheet, target: Sheet): Op[] {
 	const ops: Op[] = [];
 	const sheetId = target.id;
@@ -39,9 +54,16 @@ function diffSheet(sheet: Sheet, target: Sheet): Op[] {
 			ops.push({ op: "column.delete", sheetId, columnId: column.id });
 	}
 	const currentColumns = byId(sheet.columns);
+	const columnOrder = orderOf(
+		sheet.columns.filter((column) => targetColumns.has(column.id)).map((column) => column.id),
+	);
 	let afterColumn: ColumnId | null = null;
-	for (const column of target.columns) {
+	for (const [index, column] of target.columns.entries()) {
 		const existing = currentColumns.get(column.id);
+		if (existing !== undefined && !columnOrder.isAt(index, column.id)) {
+			ops.push({ op: "column.move", sheetId, columnId: column.id, after: afterColumn });
+		}
+		columnOrder.place(index, column.id);
 		if (existing === undefined) {
 			ops.push({ op: "column.add", sheetId, column, after: afterColumn });
 		} else if (!deepEqual(existing, column)) {
@@ -88,8 +110,9 @@ function diffSheet(sheet: Sheet, target: Sheet): Op[] {
  * The operations that turn the content of `current` (title, info, sheets) into the content of
  * `target`. Items keep their ids. Notes and id counters are not content and stay as they are.
  *
- * There is no move operation, so items that both states share are already in the same order.
- * When a move operation is added, this function must emit it. The restore test catches that.
+ * Sheets and columns can move, so the diff also brings them into the target order. Rows have
+ * no move operation: rows that both states share are already in the same order. When rows get
+ * one, this function must emit it. The restore test catches that.
  */
 export function diff(current: Workbook, target: Workbook): Op[] {
 	const ops: Op[] = [];
@@ -108,9 +131,16 @@ export function diff(current: Workbook, target: Workbook): Op[] {
 		if (!targetSheets.has(sheet.id)) ops.push({ op: "sheet.delete", sheetId: sheet.id });
 	}
 	const currentSheets = byId(current.sheets);
+	const sheetOrder = orderOf(
+		current.sheets.filter((sheet) => targetSheets.has(sheet.id)).map((sheet) => sheet.id),
+	);
 	let after: Sheet["id"] | null = null;
-	for (const sheet of target.sheets) {
+	for (const [index, sheet] of target.sheets.entries()) {
 		const existing = currentSheets.get(sheet.id);
+		if (existing !== undefined && !sheetOrder.isAt(index, sheet.id)) {
+			ops.push({ op: "sheet.move", sheetId: sheet.id, after });
+		}
+		sheetOrder.place(index, sheet.id);
 		if (existing === undefined) {
 			const added = { id: sheet.id, name: sheet.name };
 			ops.push({ op: "sheet.add", sheet: added, after });

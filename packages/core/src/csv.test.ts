@@ -38,12 +38,14 @@ test("the output uses CRLF line ends and starts with a byte order mark when aske
 });
 
 test("a sheet becomes one header record and one record per row, in the text form of each type", () => {
-	const { changes, state } = buildScenario();
-	expect(changes.length).toBeGreaterThan(0);
-	expect(parse(sheetToCsv(sheetOf(state.sheets), { rowIds: true, guardFormulas: false }))).toEqual([
-		["_id", "Name", "Ranking", "Price", "Listed", "Founded", "Status", "Tags"],
-		["r1", "삼성SDI", "", "120", "true", "1970-01-20", "Done", "battery"],
-		["r3", "line one\nline two", "", "", "false", "", "", "ev"],
+	const { state } = buildScenario();
+	const companies = state.sheets.find((sheet) => sheet.name === "Companies");
+	if (companies === undefined) throw new Error("The scenario has no Companies sheet.");
+	// The columns are in the order that the last column moves of the scenario left.
+	expect(parse(sheetToCsv(companies, { rowIds: true, guardFormulas: false }))).toEqual([
+		["_id", "Price", "Name", "Listed", "Founded", "Status", "Ranking", "Tags"],
+		["r1", "120", "삼성SDI", "true", "1970-01-20", "Done", "", "battery"],
+		["r3", "", "line one\nline two", "false", "", "", "", "ev"],
 	]);
 });
 
