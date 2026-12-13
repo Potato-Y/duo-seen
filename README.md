@@ -7,7 +7,7 @@ It runs on your own PC and stores each workbook as plain files, so you can read 
 ## What it does
 
 - A workbook holds sheets. A sheet is a table with typed columns: text, number, checkbox, date, select, multi-select, and URL.
-- A row can have a body: a longer page that an agent writes as structured UI (headings, tables, callouts, Markdown) and the browser renders.
+- A row can have a body: a longer page that an agent writes as structured UI (headings, tables, callouts, Markdown) and the browser renders. You can open a row as a page of its own, and change its body in a block editor or as raw JSON.
 - An info area at the top of each workbook holds its goal or notes, in Markdown.
 - An agent must give a reason for every edit. The timeline shows who changed what and why.
 - You can restore the workbook to any earlier revision. A restore is itself an entry in the timeline, so nothing is lost.

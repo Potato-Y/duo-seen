@@ -67,7 +67,7 @@ Folders follow features.
 | `features/library/` | The tree of folders and workbooks: the home page and the left sidebar of the workbook page. Create, move, rename, and delete. |
 | `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. |
 | `features/grid/` | The table, one renderer and one editor per column type, the column menu. |
-| `features/row-detail/` | The row panel and the body renderer. |
+| `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |
 | `features/timeline/` | The timeline panel, description editing, restore. |
 | `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. |
 
