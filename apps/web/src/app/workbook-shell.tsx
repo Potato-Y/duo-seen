@@ -5,6 +5,7 @@ import { m } from "../shared/messages.ts";
 import { Drawer } from "../shared/ui/drawer.tsx";
 import { useMediaQuery } from "../shared/use-media-query.ts";
 import { useStoredState } from "../shared/use-stored-state.ts";
+import type { RowRoute } from "./router.ts";
 import { WorkbookPage } from "./workbook-page.tsx";
 
 const LIBRARY_OPEN_KEY = "duo-seen:library-open";
@@ -13,7 +14,7 @@ const LIBRARY_OPEN_KEY = "duo-seen:library-open";
  * The library on the left of a workbook page. It stays mounted when the person opens another
  * workbook, so the tree keeps its scroll position while the next workbook loads.
  */
-export function WorkbookShell({ id }: { id: WorkbookId }) {
+export function WorkbookShell({ id, row }: { id: WorkbookId; row: RowRoute | null }) {
 	// At 1024px and wider the library is a column beside the page. Narrower, it is a drawer.
 	const wide = useMediaQuery("(min-width: 1024px)");
 	const [columnOpen, setColumnOpen] = useStoredState(
@@ -43,6 +44,7 @@ export function WorkbookShell({ id }: { id: WorkbookId }) {
 				<WorkbookPage
 					key={id}
 					id={id}
+					row={row}
 					libraryOpen={wide ? columnOpen : drawerOpen}
 					onToggleLibrary={() => (wide ? setColumnOpen(!columnOpen) : setDrawerOpen(!drawerOpen))}
 				/>

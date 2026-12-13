@@ -3,13 +3,19 @@ import { reloadLibrary } from "../features/library/index.ts";
 import { useStoreState, useWorkbookStore, WorkbookProvider } from "../features/workbook/index.ts";
 import { m } from "../shared/messages.ts";
 import { Link } from "../shared/navigation.tsx";
+import type { RowRoute } from "./router.ts";
 import { WorkbookView } from "./workbook-view.tsx";
 
 const reloadOnLibrary = () => void reloadLibrary();
 
-type WorkbookPageProps = { id: WorkbookId; libraryOpen: boolean; onToggleLibrary(): void };
+type WorkbookPageProps = {
+	id: WorkbookId;
+	row: RowRoute | null;
+	libraryOpen: boolean;
+	onToggleLibrary(): void;
+};
 
-export function WorkbookPage({ id, libraryOpen, onToggleLibrary }: WorkbookPageProps) {
+export function WorkbookPage({ id, row, libraryOpen, onToggleLibrary }: WorkbookPageProps) {
 	const store = useWorkbookStore(id, reloadOnLibrary);
 	const state = useStoreState(store);
 	switch (state.status) {
@@ -28,7 +34,7 @@ export function WorkbookPage({ id, libraryOpen, onToggleLibrary }: WorkbookPageP
 		case "ready":
 			return (
 				<WorkbookProvider store={store}>
-					<WorkbookView libraryOpen={libraryOpen} onToggleLibrary={onToggleLibrary} />
+					<WorkbookView row={row} libraryOpen={libraryOpen} onToggleLibrary={onToggleLibrary} />
 				</WorkbookProvider>
 			);
 		default: {

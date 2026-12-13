@@ -1,11 +1,21 @@
-import { type WorkbookId, WorkbookIdSchema } from "@duo-seen/core";
+import {
+	type RowId,
+	RowIdSchema,
+	type SheetId,
+	SheetIdSchema,
+	type WorkbookId,
+	WorkbookIdSchema,
+} from "@duo-seen/core";
+
+/** A row shown as a page of its own, at `/w/:workbookId/r/:sheetId/:rowId`. */
+export type RowRoute = { readonly sheetId: SheetId; readonly rowId: RowId };
 
 export type Route =
 	| { readonly page: "list" }
-	| { readonly page: "workbook"; readonly id: WorkbookId }
+	| { readonly page: "workbook"; readonly id: WorkbookId; readonly row: RowRoute | null }
 	| { readonly page: "missing" };
 
-const WORKBOOK_PATH = /^\/w\/([^/]+)\/?$/;
+const WORKBOOK_PATH = /^\/w\/([^/]+)(?:\/r\/([^/]+)\/([^/]+))?\/?$/;
 
 export function matchRoute(pathname: string): Route {
 	if (pathname === "/") return { page: "list" };
@@ -18,5 +28,11 @@ export function matchRoute(pathname: string): Route {
 		return { page: "missing" };
 	}
 	const id = WorkbookIdSchema.safeParse(decoded);
-	return id.success ? { page: "workbook", id: id.data } : { page: "missing" };
+	if (!id.success) return { page: "missing" };
+	if (match[2] === undefined) return { page: "workbook", id: id.data, row: null };
+	const sheetId = SheetIdSchema.safeParse(match[2]);
+	const rowId = RowIdSchema.safeParse(match[3]);
+	return sheetId.success && rowId.success
+		? { page: "workbook", id: id.data, row: { sheetId: sheetId.data, rowId: rowId.data } }
+		: { page: "missing" };
 }

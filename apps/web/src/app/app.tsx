@@ -10,7 +10,7 @@ export function App() {
 	return (
 		<>
 			{route.page === "list" && <LibraryPage />}
-			{route.page === "workbook" && <WorkbookShell id={route.id} />}
+			{route.page === "workbook" && <WorkbookShell id={route.id} row={route.row} />}
 			{route.page === "missing" && (
 				<main className="mx-auto max-w-xl px-6 py-10">
 					<p className="font-medium text-neutral-900">{m.workbookMissing}</p>

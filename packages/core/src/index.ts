@@ -29,6 +29,7 @@ export {
 	ActorSchema,
 	type Body,
 	type BodyElement,
+	BodySchema,
 	type Cells,
 	type CellValue,
 	COLUMN_TYPES,
