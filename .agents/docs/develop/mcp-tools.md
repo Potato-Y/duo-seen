@@ -56,6 +56,10 @@ The status line reads `rows 1-50 of 213 matched (sheet has 480) | rev 57`. When 
 | `add_column` | `sheet`, `name`, `type`, `options?`, `after?` |
 | `update_column` | `sheet`, `column`, `name?`, `type?`, `options?`, `rename_options?` |
 | `delete_column` | `sheet`, `column` |
+| `move_sheet` | `sheet`, `after` |
+| `move_column` | `sheet`, `column`, `after` |
+
+In a move, `after` is the name of the sheet or column to follow, or `null` for the first position.
 
 `options` is the full list of option names. An option that is left out is removed and cleared from its cells. `rename_options` maps an old option name to a new one. A renamed option keeps its id, so its cells keep their value.
 

@@ -84,9 +84,11 @@ Each line of `changes.jsonl` is one JSON object.
 | `sheet.add` | `sheet: { id, name }`, `after` | Adds an empty sheet. |
 | `sheet.update` | `sheetId`, `set: { name }`, `prev: { name }` | Renames a sheet. |
 | `sheet.delete` | `sheetId` | Removes a sheet with its rows and bodies. |
+| `sheet.move` | `sheetId`, `after` | Moves a sheet to follow another sheet, or to the front. |
 | `column.add` | `sheetId`, `column: { id, name, type, options? }`, `after` | Adds a column. Existing rows get an empty cell. |
 | `column.update` | `sheetId`, `columnId`, `set: { name?, type?, options? }`, `prev` with the same keys | Changes a column. It does not touch cells. A column whose new type is not `select` or `multi_select` loses its options. |
 | `column.delete` | `sheetId`, `columnId` | Removes a column and its cells. |
+| `column.move` | `sheetId`, `columnId`, `after` | Moves a column to follow another column, or to the front. The cells stay with the column. |
 | `row.add` | `sheetId`, `row: { id, cells }`, `after` | Adds a row. |
 | `row.update` | `sheetId`, `rowId`, `set`, `prev` | Sets or clears cells of one row. |
 | `row.delete` | `sheetId`, `rowId` | Removes a row and its body. |
