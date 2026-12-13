@@ -1,4 +1,4 @@
-import { COLUMN_TYPES, type OpInput, type Sheet, type Workbook } from "@duo-seen/core";
+import { COLUMN_TYPES, notFound, type OpInput, type Sheet, type Workbook } from "@duo-seen/core";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { type Caller, DEFAULT_SHEET, type WorkbookService } from "../service/workbook-service.ts";
@@ -49,7 +49,14 @@ const Action = z.discriminatedUnion("action", [
 		column: z.string(),
 		name: z.string().optional(),
 		type: ColumnType.optional(),
-		options: z.array(z.string()).optional().describe("The full list of option names."),
+		options: z
+			.array(z.string())
+			.optional()
+			.describe("The full list of option names. An option left out is removed from its cells."),
+		rename_options: z
+			.record(z.string(), z.string())
+			.optional()
+			.describe("Old option name to new name. Cells keep the option."),
 	}),
 	z.object({ action: z.literal("delete_column"), sheet: z.string(), column: z.string() }),
 ]);
@@ -94,12 +101,26 @@ function inputOf(state: Workbook, action: Action): OpInput {
 		case "update_column": {
 			const sheet = sheetOf(state, action.sheet);
 			const column = columnOf(sheet, action.column);
-			const options = action.options?.map((name) => {
-				const existing = column.options?.find(
-					(option) => option.name.toLowerCase() === name.toLowerCase(),
+			const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+			const renames = Object.entries(action.rename_options ?? {});
+			const current = column.options ?? [];
+			const unknown = renames.find(([from]) => !current.some((option) => same(option.name, from)));
+			if (unknown !== undefined) {
+				const names = current.map((option) => option.name).join(", ") || "none";
+				throw notFound(
+					`Unknown option "${unknown[0]}" in column "${column.name}". Options: ${names}.`,
 				);
+			}
+			// A renamed option keeps its id, so the cells that hold it keep their value.
+			const renamed = current.map((option) => ({
+				id: option.id,
+				name: renames.find(([from]) => same(from, option.name))?.[1] ?? option.name,
+			}));
+			const listed = action.options?.map((name) => {
+				const existing = renamed.find((option) => same(option.name, name));
 				return existing === undefined ? { name } : { id: existing.id, name };
 			});
+			const options = listed ?? (renames.length > 0 ? renamed : undefined);
 			return {
 				op: "column.update",
 				sheetId: sheet.id,

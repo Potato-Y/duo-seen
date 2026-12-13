@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -147,6 +147,31 @@ describe("storage", () => {
 		const response = await api(second, `/api/workbooks/${id}`);
 		expect(response.status).toBe(500);
 		expect(second.output()).toContain("changes.jsonl line 2: expected rev 2 but found 1");
+	});
+
+	it("refuses to start while a server on another host keeps its lock fresh", async () => {
+		// Two containers that share a volume both run as pid 1, so the pid cannot tell them apart.
+		const lock = {
+			pid: process.pid,
+			host: "other-host",
+			port: 4820,
+			startedAt: "2026-01-01T00:00:00Z",
+		};
+		await writeFile(join(dataDir, "server.lock"), JSON.stringify(lock));
+		const second = launch(dataDir);
+		expect(await second.exit).toBe(1);
+		expect(second.output()).toContain(`pid ${process.pid} on other-host`);
+	});
+
+	it("takes over a lock that a server on another host stopped refreshing", async () => {
+		const file = join(dataDir, "server.lock");
+		const lock = { pid: 1, host: "other-host", port: 4820, startedAt: "2026-01-01T00:00:00Z" };
+		await writeFile(file, JSON.stringify(lock));
+		const longAgo = new Date(Date.now() - 60_000);
+		await utimes(file, longAgo, longAgo);
+		const server = await start();
+		expect((await api(server, "/api/workbooks")).status).toBe(200);
+		expect(JSON.parse(await readFile(file, "utf8")).pid).toBe(server.child.pid);
 	});
 
 	it("refuses to start a second server on the same data directory", async () => {
@@ -589,6 +614,77 @@ describe("MCP tools", () => {
 		expect(deleted.text).toBe("rev 5");
 		expect((await tool(client, "list_workbooks")).text).toContain("| Suppliers | rev 5 |");
 		expect((await tool(client, "list_workbooks")).text).toContain("Companies (2 rows)");
+		await client.close();
+	});
+
+	it("rename a select option without clearing the cells that hold it", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const edit = (actions: unknown[]) =>
+			tool(client, "edit_workbook", { workbook: id, reason: "Adjust the status column", actions });
+		const statusOfRow = async () =>
+			(await tool(client, "read_rows", { workbook: id, sheet: "Sheet 1" })).text.split("\r\n")[1];
+
+		await edit([
+			{
+				action: "add_column",
+				sheet: "Sheet 1",
+				name: "Status",
+				type: "select",
+				options: ["Todo", "Done"],
+			},
+		]);
+		await tool(client, "write_rows", {
+			workbook: id,
+			sheet: "Sheet 1",
+			rows: [{ cells: { Name: "a", Status: "Todo" } }],
+			reason: "Add a row",
+		});
+		const renamed = await edit([
+			{
+				action: "update_column",
+				sheet: "Sheet 1",
+				column: "Status",
+				rename_options: { todo: "Backlog" },
+			},
+		]);
+		expect(renamed.isError).toBe(false);
+		expect(await statusOfRow()).toBe("r1,,a,Backlog");
+
+		// Leaving an option out of the full list removes it, and that clears the cell.
+		await edit([
+			{ action: "update_column", sheet: "Sheet 1", column: "Status", options: ["Done"] },
+		]);
+		expect(await statusOfRow()).toBe("r1,,a,");
+
+		const unknown = await edit([
+			{
+				action: "update_column",
+				sheet: "Sheet 1",
+				column: "Status",
+				rename_options: { Nope: "X" },
+			},
+		]);
+		expect(unknown.isError).toBe(true);
+		await client.close();
+	});
+
+	it("list only the first options of a column with many options", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const options = Array.from({ length: 35 }, (_, index) => `tag-${index + 1}`);
+		await tool(client, "edit_workbook", {
+			workbook: id,
+			reason: "Add tags",
+			actions: [
+				{ action: "add_column", sheet: "Sheet 1", name: "Tags", type: "multi_select", options },
+			],
+		});
+		const overview = (await tool(client, "get_workbook", { workbook: id })).text;
+		expect(overview).toContain("tag-30, +5 more)");
+		expect(overview).not.toContain("tag-31");
 		await client.close();
 	});
 

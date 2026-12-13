@@ -44,8 +44,14 @@ function withinBudget<T>(
 	return keep === "first" ? kept : kept.reverse();
 }
 
+/** A column with more options than this lists the first ones and counts the rest. */
+const MAX_OPTIONS_SHOWN = 30;
+
 function columnText(column: Column): string {
-	const options = column.options?.map((option) => option.name).join(", ");
+	const names = column.options?.map((option) => option.name);
+	const rest = (names?.length ?? 0) - MAX_OPTIONS_SHOWN;
+	const shown = names?.slice(0, MAX_OPTIONS_SHOWN).join(", ");
+	const options = shown === undefined || rest <= 0 ? shown : `${shown}, +${rest} more`;
 	return options === undefined
 		? `${column.name} (${column.type})`
 		: `${column.name} (${column.type}: ${options})`;
@@ -107,12 +113,15 @@ export function registerReadTools(
 			textResult(async () => {
 				const workbooks = await service.listWorkbooks(caller(ctx));
 				if (workbooks.length === 0) return "No workbooks yet. Create one with create_workbook.";
-				return workbooks
-					.map((workbook) => {
-						const sheets = workbook.sheets.map((sheet) => `${sheet.name} (${sheet.rows} rows)`);
-						return `${workbook.id} | ${workbook.title} | rev ${workbook.rev} | updated ${workbook.updatedAt} | ${sheets.join(", ")}`;
-					})
-					.join("\n");
+				const all = workbooks.map((workbook) => {
+					const sheets = workbook.sheets.map((sheet) => `${sheet.name} (${sheet.rows} rows)`);
+					return `${workbook.id} | ${workbook.title} | rev ${workbook.rev} | updated ${workbook.updatedAt} | ${sheets.join(", ")}`;
+				});
+				// The list is newest first, so the cut drops the workbooks that changed longest ago.
+				const lines = withinBudget(all, (line) => line, "first");
+				if (lines.length < all.length)
+					lines.push(`and ${all.length - lines.length} older workbooks`);
+				return lines.join("\n");
 			}),
 	);
 

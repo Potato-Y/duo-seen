@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { type WorkbookId, WorkbookIdSchema } from "@duo-seen/core";
 import * as z from "zod";
@@ -57,7 +58,17 @@ export async function readOrCreateToken(dataDir: string): Promise<string> {
 	return token;
 }
 
-const LockSchema = z.object({ pid: z.int(), port: z.int(), startedAt: z.string() });
+const LockSchema = z.object({
+	pid: z.int(),
+	host: z.string(),
+	port: z.int(),
+	startedAt: z.string(),
+});
+
+/** A running server refreshes its lock this often. */
+const HEARTBEAT_MS = 5000;
+/** A lock from another host that was not refreshed for this long is abandoned. */
+const STALE_MS = 3 * HEARTBEAT_MS;
 type Lock = z.infer<typeof LockSchema>;
 
 function isAlive(pid: number): boolean {
@@ -78,9 +89,21 @@ async function readLock(file: string): Promise<Lock | undefined> {
 	}
 }
 
+/** Whether the server that wrote the lock may still be running. */
+async function isHeld(file: string, held: Lock): Promise<boolean> {
+	if (held.host === hostname()) {
+		// The same pid is this process's own predecessor: pid 1 of a restarted container.
+		return held.pid !== process.pid && isAlive(held.pid);
+	}
+	// Another machine or container shares the directory. Its pid means nothing here, so the
+	// time of its last refresh decides.
+	const age = Date.now() - (await stat(file)).mtimeMs;
+	return age < STALE_MS;
+}
+
 /**
  * Takes `server.lock` so that one process writes the data directory (ADR 0005). A lock whose
- * process is gone is replaced. A live one throws an error that names its pid and port.
+ * server is gone is replaced. A live one throws an error that names its pid, host, and port.
  */
 export async function acquireLock(
 	dataDir: string,
@@ -88,7 +111,12 @@ export async function acquireLock(
 ): Promise<{ setPort(port: number): Promise<void>; release(): Promise<void> }> {
 	await mkdir(dataDir, { recursive: true });
 	const file = join(dataDir, "server.lock");
-	const lock: Lock = { pid: process.pid, port, startedAt: new Date().toISOString() };
+	const lock: Lock = {
+		pid: process.pid,
+		host: hostname(),
+		port,
+		startedAt: new Date().toISOString(),
+	};
 	for (;;) {
 		try {
 			await writeFile(file, JSON.stringify(lock), { flag: "wx" });
@@ -97,20 +125,26 @@ export async function acquireLock(
 			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
 		}
 		const held = await readLock(file);
-		// The same pid is a leftover of an earlier run, for example pid 1 in a container.
-		if (held !== undefined && held.pid !== process.pid && isAlive(held.pid)) {
+		if (held !== undefined && (await isHeld(file, held))) {
 			throw new Error(
-				`Another duo-seen server (pid ${held.pid}, port ${held.port}) uses the data directory ${dataDir}. Stop it first.`,
+				`Another duo-seen server (pid ${held.pid} on ${held.host}, port ${held.port}) uses the data directory ${dataDir}. Stop it first. If it is gone, start again in ${STALE_MS / 1000} seconds.`,
 			);
 		}
 		await rm(file, { force: true });
 	}
+	const heartbeat = setInterval(() => {
+		const now = new Date();
+		utimes(file, now, now).catch(() => {});
+	}, HEARTBEAT_MS);
+	heartbeat.unref();
 	return {
 		async setPort(actual) {
 			await writeFile(file, JSON.stringify({ ...lock, port: actual }));
 		},
 		async release() {
-			if ((await readLock(file))?.pid === process.pid) await rm(file, { force: true });
+			clearInterval(heartbeat);
+			const held = await readLock(file);
+			if (held?.pid === process.pid && held.host === lock.host) await rm(file, { force: true });
 		},
 	};
 }
