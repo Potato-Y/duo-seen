@@ -68,6 +68,7 @@ type Labels = (typeof LABELS)[HtmlLang];
 
 const STYLE = `body{font:15px/1.6 system-ui,-apple-system,"Segoe UI","Noto Sans KR",sans-serif;color:#1f2328;max-width:1100px;margin:2rem auto;padding:0 1rem}
 h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2rem}h3{font-size:1.05rem;margin-top:1.5rem}
+h4,h5,h6{font-size:1rem;margin:1.1rem 0 .3rem}
 a{color:#0b57d0}
 table{border-collapse:collapse;margin:.75rem 0;font-size:.93em}
 th,td{border:1px solid #d0d7de;padding:.3rem .55rem;text-align:left;vertical-align:top}
@@ -282,7 +283,7 @@ export function workbookToHtml(workbook: Workbook, lang: HtmlLang): string {
 		heading(1, workbook.title),
 		metaLine(workbook, labels),
 		workbook.info === "" ? "" : `<section>\n${markdownToHtml(workbook.info)}</section>`,
-		`<nav>\n<ul>\n${toc}\n</ul>\n</nav>`,
+		`<nav>\n${heading(2, labels.sheets)}\n<ul>\n${toc}\n</ul>\n</nav>`,
 		...sections,
 	];
 	return page(
