@@ -82,6 +82,12 @@ function assertFreeName(
 	}
 }
 
+/** The id of the item before the one with `id`, or `null` when it is the first. */
+function predecessor<Id extends string>(items: readonly { id: Id }[], id: Id): Id | null {
+	const index = items.findIndex((item) => item.id === id);
+	return items[index - 1]?.id ?? null;
+}
+
 function lastId<Id extends string>(items: readonly { id: Id }[]): Id | null {
 	return items.at(-1)?.id ?? null;
 }
@@ -359,6 +365,14 @@ function prepareInput(work: Work, input: OpInput): void {
 			sheetOf(work.state, input.sheetId);
 			push(work, { op: "sheet.delete", sheetId: input.sheetId });
 			return;
+		case "sheet.move": {
+			sheetOf(work.state, input.sheetId);
+			if (input.after !== null) sheetOf(work.state, input.after);
+			if (input.after === input.sheetId) throw invalid("A sheet cannot follow itself.");
+			if (predecessor(work.state.sheets, input.sheetId) === input.after) return;
+			push(work, { op: "sheet.move", sheetId: input.sheetId, after: input.after });
+			return;
+		}
 		case "column.add": {
 			const { op: _op, sheetId, after, ...spec } = input;
 			addColumn(work, sheetId, spec, after);
@@ -371,6 +385,20 @@ function prepareInput(work: Work, input: OpInput): void {
 			columnOf(sheetOf(work.state, input.sheetId), input.columnId);
 			push(work, { op: "column.delete", sheetId: input.sheetId, columnId: input.columnId });
 			return;
+		case "column.move": {
+			const sheet = sheetOf(work.state, input.sheetId);
+			columnOf(sheet, input.columnId);
+			if (input.after !== null) columnOf(sheet, input.after);
+			if (input.after === input.columnId) throw invalid("A column cannot follow itself.");
+			if (predecessor(sheet.columns, input.columnId) === input.after) return;
+			push(work, {
+				op: "column.move",
+				sheetId: sheet.id,
+				columnId: input.columnId,
+				after: input.after,
+			});
+			return;
+		}
 		case "row.add": {
 			const sheet = sheetOf(work.state, input.sheetId);
 			const after = input.after === undefined ? lastId(sheet.rows) : input.after;
@@ -405,6 +433,15 @@ function prepareInput(work: Work, input: OpInput): void {
 			rowOf(sheetOf(work.state, input.sheetId), input.rowId);
 			push(work, { op: "row.delete", sheetId: input.sheetId, rowId: input.rowId });
 			return;
+		case "row.move": {
+			const sheet = sheetOf(work.state, input.sheetId);
+			rowOf(sheet, input.rowId);
+			if (input.after !== null) rowOf(sheet, input.after);
+			if (input.after === input.rowId) throw invalid("A row cannot follow itself.");
+			if (predecessor(sheet.rows, input.rowId) === input.after) return;
+			push(work, { op: "row.move", sheetId: sheet.id, rowId: input.rowId, after: input.after });
+			return;
+		}
 		case "body.set": {
 			const sheet = sheetOf(work.state, input.sheetId);
 			rowOf(sheet, input.rowId);

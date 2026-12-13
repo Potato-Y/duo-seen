@@ -17,14 +17,14 @@ The server refreshes the modification time of `server.lock` every 5 seconds. A s
 
 A directory under `workbooks/` that holds a regular file `changes.jsonl` is a workbook. The server ignores symbolic links there. A directory that holds neither `changes.jsonl` nor `workbook.json` is a folder, and it can hold workbooks and folders. A folder path is its names joined by `/`, and the root is the empty path. `FolderPathSchema` in `packages/core` defines a valid name: at most 60 characters, none of `/ \ : * ? " < > |`, no control character, no period at the start or the end, and at most 8 levels deep.
 
-A workbook id is the name of its directory and is unique in the whole tree. Moving a workbook renames its directory and changes nothing inside it. It matches `^[\p{L}\p{N}][\p{L}\p{N}-]{0,63}$` in Unicode NFC. The server builds it from the title and four random characters. Copying a folder under a new name duplicates the workbook.
+A workbook id is the name of its directory and is unique in the whole tree. Moving a workbook renames its directory and changes nothing inside it. It matches `^[\p{L}\p{N}][\p{L}\p{N}-]{0,63}$` in Unicode NFC. The server makes a new id from 10 random characters, `a` to `z` and `0` to `9`, with no part of the title (ADR 0015). An id made from the title by an older version stays valid. Copying a folder under a new name duplicates the workbook.
 
 ## Workbook folder
 
 | Path | Written | Contents |
 | --- | --- | --- |
 | `changes.jsonl` | appended | The source of truth. One change per line. |
-| `README.md` | generated | A fixed text that explains this folder to a reader without the app. |
+| `README.md` | generated | The title of the workbook as its first line, then a fixed text that explains this folder to a reader without the app. |
 | `workbook.json` | generated | The manifest: `format`, `id`, `title`, `rev`, `createdAt`, `updatedAt`, and per sheet its `id`, `name`, `file`, `rows`, and `columns`. |
 | `info.md` | generated | The info area as Markdown. |
 | `sheets/<sheet-id>-<slug>.csv` | generated | One sheet. |
@@ -84,12 +84,15 @@ Each line of `changes.jsonl` is one JSON object.
 | `sheet.add` | `sheet: { id, name }`, `after` | Adds an empty sheet. |
 | `sheet.update` | `sheetId`, `set: { name }`, `prev: { name }` | Renames a sheet. |
 | `sheet.delete` | `sheetId` | Removes a sheet with its rows and bodies. |
+| `sheet.move` | `sheetId`, `after` | Moves a sheet to follow another sheet, or to the front. |
 | `column.add` | `sheetId`, `column: { id, name, type, options? }`, `after` | Adds a column. Existing rows get an empty cell. |
 | `column.update` | `sheetId`, `columnId`, `set: { name?, type?, options? }`, `prev` with the same keys | Changes a column. It does not touch cells. A column whose new type is not `select` or `multi_select` loses its options. |
 | `column.delete` | `sheetId`, `columnId` | Removes a column and its cells. |
+| `column.move` | `sheetId`, `columnId`, `after` | Moves a column to follow another column, or to the front. The cells stay with the column. |
 | `row.add` | `sheetId`, `row: { id, cells }`, `after` | Adds a row. |
 | `row.update` | `sheetId`, `rowId`, `set`, `prev` | Sets or clears cells of one row. |
 | `row.delete` | `sheetId`, `rowId` | Removes a row and its body. |
+| `row.move` | `sheetId`, `rowId`, `after` | Moves a row to follow another row, or to the front. |
 | `body.set` | `sheetId`, `rowId`, `body` | Sets the body of a row, or removes it when `body` is `null`. |
 | `change.annotate` | `rev`, `reason` | Replaces the description shown for an earlier change. |
 

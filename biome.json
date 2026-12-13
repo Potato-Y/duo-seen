@@ -8,6 +8,7 @@
 	"files": {
 		"includes": [
 			"**",
+			"!.claude",
 			"!.agents/docs/adr",
 			"!**/*.md",
 			"!**/fixtures/*.json",

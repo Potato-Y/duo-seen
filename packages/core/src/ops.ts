@@ -43,6 +43,11 @@ export const OpSchema = z.discriminatedUnion("op", [
 	}),
 	z.strictObject({ op: z.literal("sheet.delete"), sheetId: SheetIdSchema }),
 	z.strictObject({
+		op: z.literal("sheet.move"),
+		sheetId: SheetIdSchema,
+		after: SheetIdSchema.nullable(),
+	}),
+	z.strictObject({
 		op: z.literal("column.add"),
 		sheetId: SheetIdSchema,
 		column: ColumnSchema,
@@ -61,6 +66,12 @@ export const OpSchema = z.discriminatedUnion("op", [
 		columnId: ColumnIdSchema,
 	}),
 	z.strictObject({
+		op: z.literal("column.move"),
+		sheetId: SheetIdSchema,
+		columnId: ColumnIdSchema,
+		after: ColumnIdSchema.nullable(),
+	}),
+	z.strictObject({
 		op: z.literal("row.add"),
 		sheetId: SheetIdSchema,
 		row: RowSchema,
@@ -74,6 +85,12 @@ export const OpSchema = z.discriminatedUnion("op", [
 		prev: CellPatchSchema,
 	}),
 	z.strictObject({ op: z.literal("row.delete"), sheetId: SheetIdSchema, rowId: RowIdSchema }),
+	z.strictObject({
+		op: z.literal("row.move"),
+		sheetId: SheetIdSchema,
+		rowId: RowIdSchema,
+		after: RowIdSchema.nullable(),
+	}),
 	z.strictObject({
 		op: z.literal("body.set"),
 		sheetId: SheetIdSchema,
@@ -150,6 +167,11 @@ export const OpInputSchema = z.discriminatedUnion("op", [
 	z.strictObject({ op: z.literal("sheet.update"), sheetId: SheetIdSchema, name: NameSchema }),
 	z.strictObject({ op: z.literal("sheet.delete"), sheetId: SheetIdSchema }),
 	z.strictObject({
+		op: z.literal("sheet.move"),
+		sheetId: SheetIdSchema,
+		after: SheetIdSchema.nullable(),
+	}),
+	z.strictObject({
 		op: z.literal("column.add"),
 		sheetId: SheetIdSchema,
 		...NewColumnSchema.shape,
@@ -169,6 +191,12 @@ export const OpInputSchema = z.discriminatedUnion("op", [
 		columnId: ColumnIdSchema,
 	}),
 	z.strictObject({
+		op: z.literal("column.move"),
+		sheetId: SheetIdSchema,
+		columnId: ColumnIdSchema,
+		after: ColumnIdSchema.nullable(),
+	}),
+	z.strictObject({
 		op: z.literal("row.add"),
 		sheetId: SheetIdSchema,
 		cells: CellInputsSchema.optional(),
@@ -182,6 +210,12 @@ export const OpInputSchema = z.discriminatedUnion("op", [
 		cells: CellInputsSchema,
 	}),
 	z.strictObject({ op: z.literal("row.delete"), sheetId: SheetIdSchema, rowId: RowIdSchema }),
+	z.strictObject({
+		op: z.literal("row.move"),
+		sheetId: SheetIdSchema,
+		rowId: RowIdSchema,
+		after: RowIdSchema.nullable(),
+	}),
 	z.strictObject({
 		op: z.literal("body.set"),
 		sheetId: SheetIdSchema,

@@ -79,7 +79,7 @@ export function collectNames(
 		}
 
 		if (op.op === "column.add") names[op.column.id] = op.column.name;
-		if (op.op === "column.update" || op.op === "column.delete") {
+		if (op.op === "column.update" || op.op === "column.delete" || op.op === "column.move") {
 			const column =
 				(sheetAfter && findColumn(sheetAfter, op.columnId)) ??
 				(sheetBefore && findColumn(sheetBefore, op.columnId));

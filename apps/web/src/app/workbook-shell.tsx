@@ -1,7 +1,9 @@
 import type { WorkbookId } from "@duo-seen/core";
 import { useState } from "react";
 import { LibraryTree } from "../features/library/index.ts";
-import { m } from "../shared/messages.ts";
+import { APP_NAME, m } from "../shared/messages.ts";
+import { Link } from "../shared/navigation.tsx";
+import { FOCUS } from "../shared/ui/classes.ts";
 import { Drawer } from "../shared/ui/drawer.tsx";
 import { useMediaQuery } from "../shared/use-media-query.ts";
 import { useStoredState } from "../shared/use-stored-state.ts";
@@ -28,7 +30,19 @@ export function WorkbookShell({ id, row }: { id: WorkbookId; row: RowRoute | nul
 		setShownId(id);
 		setDrawerOpen(false);
 	}
-	const tree = <LibraryTree currentId={id} />;
+	const tree = (
+		<LibraryTree
+			currentId={id}
+			heading={
+				<Link
+					href="/"
+					className={`truncate rounded-md px-1.5 py-1 text-sm font-semibold text-neutral-900 hover:bg-neutral-100 ${FOCUS}`}
+				>
+					{APP_NAME}
+				</Link>
+			}
+		/>
+	);
 
 	return (
 		<div className="flex h-dvh">

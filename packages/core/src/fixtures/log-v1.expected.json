@@ -2,27 +2,35 @@
 	"id": "test",
 	"title": "Battery makers 2026",
 	"info": "# Goal\n\nCompare suppliers.",
-	"rev": 18,
+	"rev": 25,
 	"createdAt": "2026-01-01T00:01:00.000Z",
-	"updatedAt": "2026-01-01T00:18:00.000Z",
+	"updatedAt": "2026-01-01T00:25:00.000Z",
 	"sheets": [
+		{
+			"id": "s3",
+			"name": "Archive",
+			"columns": [
+				{
+					"id": "c10",
+					"name": "Item",
+					"type": "text"
+				}
+			],
+			"rows": [],
+			"bodies": {}
+		},
 		{
 			"id": "s1",
 			"name": "Companies",
 			"columns": [
 				{
-					"id": "c1",
-					"name": "Name",
+					"id": "c2",
+					"name": "Price",
 					"type": "text"
 				},
 				{
-					"id": "c9",
-					"name": "Ranking",
-					"type": "number"
-				},
-				{
-					"id": "c2",
-					"name": "Price",
+					"id": "c1",
+					"name": "Name",
 					"type": "text"
 				},
 				{
@@ -51,6 +59,11 @@
 					]
 				},
 				{
+					"id": "c9",
+					"name": "Ranking",
+					"type": "number"
+				},
+				{
 					"id": "c6",
 					"name": "Tags",
 					"type": "select",
@@ -72,6 +85,25 @@
 			],
 			"rows": [
 				{
+					"id": "r6",
+					"cells": {
+						"c1": "BYD"
+					}
+				},
+				{
+					"id": "r3",
+					"cells": {
+						"c1": "line one\nline two",
+						"c6": "o4"
+					}
+				},
+				{
+					"id": "r5",
+					"cells": {
+						"c1": "CATL"
+					}
+				},
+				{
 					"id": "r1",
 					"cells": {
 						"c1": "삼성SDI",
@@ -81,22 +113,15 @@
 						"c5": "o2",
 						"c6": "o3"
 					}
-				},
-				{
-					"id": "r3",
-					"cells": {
-						"c1": "line one\nline two",
-						"c6": "o4"
-					}
 				}
 			],
 			"bodies": {}
 		}
 	],
 	"next": {
-		"sheet": 3,
-		"column": 10,
-		"row": 5,
+		"sheet": 4,
+		"column": 11,
+		"row": 7,
 		"option": 7
 	},
 	"notes": {

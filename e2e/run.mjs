@@ -172,21 +172,86 @@ try {
 		JSON.stringify(builds),
 	);
 
-	// The create button works without a title. It used to be disabled and silent.
-	await page.click("main form button[type=submit]");
 	check(
-		"creating a workbook without a title opens it with a default title",
-		(await page
-			.waitForFunction(() => location.pathname.startsWith("/w/"), { timeout: 6000 })
-			.then(
-				() => true,
-				() => false,
-			)) && (await has("header", "제목 없는 워크북")),
+		"the project title heads the home page",
+		(await page.$eval("main h1", (h1) => h1.textContent.trim())) === "duo-seen",
+	);
+	// The tree's create button shows a draft row. Nothing is created before the person saves it.
+	const creates = [];
+	page.on("request", (request) => {
+		if (request.method() === "POST" && /\/api\/(workbooks|folders)$/.test(request.url()))
+			creates.push(request.url());
+	});
+	/** The name box with the accessible name `label` under `scope`, or null when none shows. */
+	const nameBox = (scope, label) =>
+		page
+			.waitForSelector(`${scope} input[aria-label="${label.replaceAll('"', '\\"')}"]`, {
+				timeout: 3000,
+			})
+			.catch(() => null);
+	await page.click('main button[aria-label="새 워크북"]');
+	const draft = await nameBox("main", "새 워크북의 제목");
+	const draftState = await draft?.evaluate((input) => ({
+		value: input.value,
+		focused: document.activeElement === input,
+		selected: input.selectionStart === 0 && input.selectionEnd === input.value.length,
+	}));
+	check(
+		"a new workbook starts as a draft row with the default title, focused and selected",
+		draftState?.value === "제목 없는 워크북" && draftState.focused && draftState.selected,
+		JSON.stringify(draftState),
+	);
+	await page.keyboard.press("Escape");
+	await sleep(300);
+	check(
+		"Escape closes the draft and creates nothing",
+		(await page.$('main input[aria-label="새 워크북의 제목"]')) === null &&
+			creates.length === 0 &&
+			(await fetch(`${base}/api/workbooks`).then((r) => r.json())).workbooks.length === 1,
+		`${creates.length} requests`,
+	);
+	await page.click('main button[aria-label="새 워크북"]');
+	await nameBox("main", "새 워크북의 제목");
+	await page.keyboard.type("홈에서 만든 워크북");
+	// The Enter that ends a syllable of a Korean input method arrives as a composing key. Headless
+	// Firefox has no input method, so the page sends the two forms that browsers use.
+	await page.$eval('main input[aria-label="새 워크북의 제목"]', (input) => {
+		input.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+		);
+		input.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true }),
+		);
+	});
+	await sleep(300);
+	check(
+		"an Enter that ends a composed syllable does not save the draft",
+		creates.length === 0 && (await page.$('main input[aria-label="새 워크북의 제목"]')) !== null,
+		`${creates.length} requests`,
+	);
+	await page.keyboard.press("Enter");
+	const opened = await page
+		.waitForFunction(() => location.pathname.startsWith("/w/"), { timeout: 6000 })
+		.then(
+			() => true,
+			() => false,
+		);
+	const homeMadeId = decodeURIComponent(new URL(page.url()).pathname.split("/")[2] ?? "");
+	const homeMade = await fetch(`${base}/api/workbooks/${encodeURIComponent(homeMadeId)}`).then(
+		(r) => r.json(),
+	);
+	check(
+		"a workbook made in the draft row has the typed title at revision 1, and its page opens",
+		opened &&
+			homeMade.rev === 1 &&
+			homeMade.title === "홈에서 만든 워크북" &&
+			(await has("header", "홈에서 만든 워크북")),
+		`${homeMade.rev} ${homeMade.title}`,
 	);
 	await page.goto(`${base}/`);
 	check(
 		"the list shows both workbooks",
-		(await has("main a", "제목 없는 워크북")) && (await has("main a", "전기차 배터리 시장 조사")),
+		(await has("main a", "홈에서 만든 워크북")) && (await has("main a", "전기차 배터리 시장 조사")),
 	);
 
 	await page.click(`a[href="/w/${encodeURIComponent(id)}"]`);
@@ -590,28 +655,78 @@ try {
 			library.workbooks.some((w) => w.title === "폴더 안의 조사" && w.folder === "연구/배터리"),
 	);
 
-	// The person manages folders in the page: create, a refused name, a workbook inside, move,
-	// rename, and delete.
-	const dialogInput = () => page.waitForSelector("[role=dialog] input");
+	// The person names folders and workbooks in a text box in the tree: create, a refused name, a
+	// workbook inside, move, rename, and delete.
 	const folderMenu = async (name, item) => {
 		await page.click(`nav button[aria-label="\\"${name}\\" 폴더 옵션"]`);
 		await clickMenuItem(item);
 	};
 	const libraryNow = () => fetch(`${base}/api/workbooks`).then((r) => r.json());
-	await page.click('nav button[aria-label="새 폴더"]');
-	await (await dialogInput()).type("a/b");
+	const newFolderBox = async () => {
+		await page.click('nav button[aria-label="새 폴더"]');
+		return nameBox("nav", "새 폴더의 이름");
+	};
+	const firstDefault = await (await newFolderBox())?.evaluate((input) => input.value);
+	await page.keyboard.press("Enter");
+	await sleep(300);
+	const secondDefault = await (await newFolderBox())?.evaluate((input) => input.value);
+	await page.keyboard.press("Enter");
+	await sleep(300);
+	const defaults = (await libraryNow()).folders.filter((path) => path.startsWith("새 폴더"));
 	check(
-		"a folder name with a slash is refused in Korean before it is sent",
-		await has("[role=dialog]", "문자를 쓸 수 없습니다"),
+		"a new folder takes the default name, and the next one the next free name",
+		firstDefault === "새 폴더" &&
+			secondDefault === "새 폴더 2" &&
+			defaults.join(",") === "새 폴더,새 폴더 2" &&
+			(await has("nav button[aria-expanded]", "새 폴더 2")),
+		`${firstDefault} ${secondDefault} ${defaults.join(",")}`,
 	);
-	await page.keyboard.down("Control");
-	await page.keyboard.press("a");
-	await page.keyboard.up("Control");
+	await folderMenu("새 폴더", /폴더 삭제/);
+	await folderMenu("새 폴더 2", /폴더 삭제/);
+
+	const sentBefore = creates.length;
+	await newFolderBox();
+	await page.keyboard.type("a/b");
+	const refused = await has("nav [role=alert]", "문자를 쓸 수 없습니다");
+	await page.keyboard.press("Enter");
+	await sleep(300);
+	check(
+		"a folder name with a slash is refused in Korean, Enter keeps the box, and nothing is sent",
+		refused &&
+			(await page.$('nav input[aria-label="새 폴더의 이름"]')) !== null &&
+			creates.length === sentBefore,
+		`${creates.length - sentBefore} requests`,
+	);
+	await page.keyboard.press("Tab");
+	await sleep(300);
+	check(
+		"leaving a box with a refused name closes it and sends nothing",
+		(await page.$('nav input[aria-label="새 폴더의 이름"]')) === null &&
+			creates.length === sentBefore,
+	);
+	await newFolderBox();
 	await page.keyboard.type("자료");
 	await page.keyboard.press("Enter");
-	check("a folder that the person creates appears in the sidebar", await has("nav", "자료"));
+	check(
+		"a folder with a typed name appears in the sidebar and on the server",
+		(await has("nav button[aria-expanded]", "자료")) &&
+			(await libraryNow()).folders.includes("자료"),
+	);
 
 	await folderMenu("자료", /이 폴더에 새 워크북/);
+	check(
+		"the folder menu shows a draft row inside the folder",
+		(await page.evaluate(
+			() =>
+				document
+					.querySelector('nav input[aria-label="새 워크북의 제목"]')
+					?.closest("ul")
+					?.closest("li")
+					?.querySelector("button[aria-expanded]")
+					?.textContent.trim() ?? "",
+		)) === "자료",
+	);
+	await page.keyboard.press("Enter");
 	check(
 		"a workbook created from the folder menu opens",
 		await has("nav a[aria-current=page]", "제목 없는 워크북"),
@@ -619,13 +734,14 @@ try {
 	const made = (await libraryNow()).workbooks.find((w) => w.folder === "자료");
 	check("the new workbook is in that folder", made !== undefined, JSON.stringify(made?.folder));
 
-	const ownMenu = await page.evaluateHandle(() =>
-		document
-			.querySelector("nav a[aria-current=page]")
-			.closest("li")
-			.querySelector("button[aria-haspopup]"),
-	);
-	await ownMenu.asElement().click();
+	const ownMenu = () =>
+		page.evaluateHandle(() =>
+			document
+				.querySelector("nav a[aria-current=page]")
+				.closest("li")
+				.querySelector("button[aria-haspopup]"),
+		);
+	await (await ownMenu()).asElement().click();
 	await clickMenuItem(/다른 폴더로 이동/);
 	await page.waitForSelector("[role=dialog]");
 	await clickText("[role=dialog] button", "연구");
@@ -636,20 +752,686 @@ try {
 			(await has("nav a[aria-current=page]", "제목 없는 워크북")),
 	);
 
+	await (await ownMenu()).asElement().click();
+	await clickMenuItem(/이름 바꾸기/);
+	const titleBox = await nameBox("nav", '"제목 없는 워크북" 워크북의 새 제목');
+	await page.keyboard.type("사이드바에서 바꾼 제목");
+	await page.keyboard.press("Enter");
+	check(
+		"a workbook renamed in the sidebar shows its title there, in the header, and in the timeline",
+		titleBox !== null &&
+			(await has("nav a[aria-current=page]", "사이드바에서 바꾼 제목")) &&
+			(await has("header", "사이드바에서 바꾼 제목")) &&
+			(await has("aside li", "사이드바에서 바꾼 제목")),
+	);
+
 	await folderMenu("자료", /이름 바꾸기/);
-	const renameInput = await dialogInput();
-	await renameInput.click({ count: 3 });
+	const folderBox = await nameBox("nav", '"자료" 폴더의 새 이름');
+	const folderBoxValue = await folderBox?.evaluate((input) => input.value);
 	await page.keyboard.type("보관");
 	await page.keyboard.press("Enter");
 	check(
-		"a renamed folder shows its new name",
-		(await has("nav", "보관")) && (await gone("nav", "자료")),
+		"a folder renamed in the tree shows its new name, in the tree and on the server",
+		folderBoxValue === "자료" &&
+			(await has("nav button[aria-expanded]", "보관")) &&
+			(await gone("nav button[aria-expanded]", "자료")) &&
+			(await libraryNow()).folders.includes("보관"),
+		folderBoxValue,
 	);
 	await folderMenu("보관", /폴더 삭제/);
 	check(
 		"an empty folder is deleted from the sidebar and from the server",
 		(await gone("nav", "보관")) && !(await libraryNow()).folders.includes("보관"),
 	);
+
+	// The sidebar links home. The home page searches the library and renames a workbook in place.
+	const workbookUrl = page.url();
+	await page.click('nav a[href="/"]');
+	check(
+		"the duo-seen link of the sidebar opens the home page",
+		(await page
+			.waitForFunction(() => location.pathname === "/", { timeout: 6000 })
+			.then(
+				() => true,
+				() => false,
+			)) && (await has("main h1", "duo-seen")),
+	);
+	const search = await page.waitForSelector('main input[aria-label="워크북과 폴더 검색"]');
+	await search.type("폴더 안");
+	await sleep(300);
+	const found = await page.evaluate(() => ({
+		workbooks: [...document.querySelectorAll("main a")].map((a) => a.textContent.trim()),
+		folders: [...document.querySelectorAll("main button[aria-expanded=true]")].map((b) =>
+			b.textContent.trim(),
+		),
+		closed: document.querySelectorAll("main button[aria-expanded=false]:not([aria-haspopup])")
+			.length,
+	}));
+	check(
+		"a search shows the match and the open folders that hold it, and hides the rest",
+		found.workbooks.join(",") === "폴더 안의 조사" &&
+			found.folders.join(",") === "연구,배터리" &&
+			found.closed === 0,
+		JSON.stringify(found),
+	);
+	await search.click({ count: 3 });
+	await page.keyboard.type("없는 이름");
+	check(
+		"a search without a match says so",
+		await has("main", "일치하는 워크북이나 폴더가 없습니다"),
+	);
+	await page.click('main button[aria-label="새 폴더"]');
+	const searchDraft = await nameBox("main", "새 폴더의 이름");
+	check(
+		"a create button empties the search, so the draft row shows",
+		searchDraft !== null && (await search.evaluate((input) => input.value)) === "",
+	);
+	await page.keyboard.press("Escape");
+	await page.click('main button[aria-label="\\"홈에서 만든 워크북\\" 워크북 옵션"]');
+	await clickMenuItem(/이름 바꾸기/);
+	await nameBox("main", '"홈에서 만든 워크북" 워크북의 새 제목');
+	await page.keyboard.type("홈에서 바꾼 제목");
+	await page.keyboard.press("Enter");
+	const renamedHome = await has("main a", "홈에서 바꾼 제목");
+	await page.goto(`${base}/w/${encodeURIComponent(homeMadeId)}`);
+	check(
+		"a workbook renamed on the home page shows its title there and in its timeline",
+		renamedHome && (await has("aside li", "홈에서 바꾼 제목")),
+	);
+	await page.goto(workbookUrl);
+	await page.waitForSelector("nav a[aria-current=page]");
+
+	// The person drags a workbook in the sidebar: into a folder, back to the top level, and onto the
+	// folder that already holds it.
+	const moves = [];
+	page.on("request", (request) => {
+		if (request.url().endsWith("/move")) moves.push(request.url());
+	});
+	const TITLE = "전기차 배터리 시장 조사";
+	// A mouse drag of puppeteer fires no drag event in headless Firefox, so the page dispatches the
+	// events that a drag fires, with one DataTransfer, as the browser would. With `hold` the item
+	// stays over the point for a second and is not dropped. `source` is the dragged row: the
+	// workbook, or a folder by its name. Returns whether the folder row under the point was marked
+	// and is open.
+	const WORKBOOK_ROW = { selector: "nav a", text: TITLE };
+	const folderSource = (name) => ({ selector: "nav button[aria-expanded]", text: name });
+	const dragTo = async (point, hold = false, source = WORKBOOK_ROW) => {
+		const seen = await page.evaluate(
+			async (from, x, y, h) => {
+				const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+				const link = [...document.querySelectorAll(from.selector)].find(
+					(el) => el.textContent.trim() === from.text,
+				);
+				const dataTransfer = new DataTransfer();
+				const fire = (target, type) =>
+					target.dispatchEvent(
+						new DragEvent(type, {
+							bubbles: true,
+							cancelable: true,
+							clientX: x,
+							clientY: y,
+							dataTransfer,
+						}),
+					);
+				fire(link, "dragstart");
+				await pause();
+				const target = document.elementFromPoint(x, y);
+				fire(target, "dragenter");
+				fire(target, "dragover");
+				await pause();
+				const row = target.closest("li")?.querySelector("div");
+				const marked = row !== undefined && getComputedStyle(row).boxShadow !== "none";
+				for (let i = 0; h && i < 20; i += 1) {
+					fire(target, "dragover");
+					await pause();
+				}
+				const root = document.querySelector("nav > div");
+				const rootRing = getComputedStyle(root, "::after").boxShadow;
+				if (!h) fire(target, "drop");
+				fire(link, "dragend");
+				return {
+					marked,
+					open: row?.querySelector("button[aria-expanded=true]") != null,
+					rootRing,
+				};
+			},
+			source,
+			point.x,
+			point.y,
+			hold,
+		);
+		await sleep(500);
+		return seen;
+	};
+	const folderRow = (name) =>
+		page.$$eval(
+			"nav button[aria-expanded]",
+			(buttons, n) => {
+				const box = buttons.find((b) => b.textContent.trim() === n).getBoundingClientRect();
+				return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+			},
+			name,
+		);
+	const topLevel = () =>
+		page.$eval("nav > div", (root) => {
+			const box = root.getBoundingClientRect();
+			return { x: box.x + box.width / 2, y: box.bottom - 10 };
+		});
+	const treeFolderOf = (title) =>
+		page.evaluate((t) => {
+			const link = [...document.querySelectorAll("nav a")].find((a) => a.textContent.trim() === t);
+			const folder = link?.closest("li")?.parentElement?.closest("li");
+			return folder?.querySelector("button[aria-expanded]")?.textContent.trim() ?? "";
+		}, title);
+	const folderOf = async () => (await libraryNow()).workbooks.find((w) => w.id === id)?.folder;
+
+	await dragTo(await folderRow("연구"));
+	check(
+		"a workbook dragged onto a folder is listed in it, in the tree and on the server",
+		(await folderOf()) === "연구" && (await treeFolderOf(TITLE)) === "연구",
+		`${await folderOf()} ${await treeFolderOf(TITLE)}`,
+	);
+	const heldTop = await dragTo(await topLevel(), true);
+	check(
+		"while a workbook is held over the top level, the ring over the tree shows",
+		heldTop.rootRing !== "none",
+		heldTop.rootRing,
+	);
+	await dragTo(await topLevel());
+	check(
+		"a workbook dragged to the top level is listed there",
+		(await folderOf()) === "" && (await treeFolderOf(TITLE)) === "",
+		`${await folderOf()} ${await treeFolderOf(TITLE)}`,
+	);
+	await clickText("nav button", "배터리");
+	await sleep(200);
+	const held = await dragTo(await folderRow("배터리"), true);
+	check(
+		"a closed folder that a workbook is held over is marked, then opens",
+		held.marked && held.open,
+		JSON.stringify(held),
+	);
+	const before = moves.length;
+	await dragTo(await topLevel());
+	check(
+		"a drop on the folder that holds the workbook sends no move",
+		before === 2 && moves.length === before && (await folderOf()) === "",
+		`${before} then ${moves.length}`,
+	);
+
+	// The person drags a folder: to the top level, into another folder, and to places that move
+	// nothing. "배터리" is inside "연구" here, and it is there again at the end.
+	const foldersNow = async () => (await libraryNow()).folders;
+	/** The name of the folder whose row holds the folder `name` in the tree, "" at the top level. */
+	const treeParentOf = (name) =>
+		page.evaluate((n) => {
+			const row = [...document.querySelectorAll("nav button[aria-expanded]")].find(
+				(button) => button.textContent.trim() === n,
+			);
+			const parent = row?.closest("li")?.parentElement?.closest("li");
+			return parent?.querySelector("button[aria-expanded]")?.textContent.trim() ?? "";
+		}, name);
+	await dragTo(await topLevel(), false, folderSource("배터리"));
+	check(
+		"a folder dragged to the top level is listed there, in the tree and on the server",
+		(await foldersNow()).includes("배터리") &&
+			!(await foldersNow()).includes("연구/배터리") &&
+			(await treeParentOf("배터리")) === "",
+		`${(await foldersNow()).join(" ")} | ${await treeParentOf("배터리")}`,
+	);
+	await dragTo(await folderRow("연구"), false, folderSource("배터리"));
+	check(
+		"a folder dragged onto a folder moves into it, in the tree and on the server",
+		(await foldersNow()).includes("연구/배터리") && (await treeParentOf("배터리")) === "연구",
+		`${(await foldersNow()).join(" ")} | ${await treeParentOf("배터리")}`,
+	);
+	const folderMoves = moves.length;
+	const onItself = await dragTo(await folderRow("배터리"), false, folderSource("배터리"));
+	const onParent = await dragTo(await folderRow("연구"), false, folderSource("배터리"));
+	const intoChild = await dragTo(await folderRow("배터리"), false, folderSource("연구"));
+	check(
+		"a folder dropped on itself, on the folder that holds it, or into its own folder sends no move",
+		folderMoves === 4 &&
+			moves.length === folderMoves &&
+			!onItself.marked &&
+			!onParent.marked &&
+			!intoChild.marked,
+		`${folderMoves} then ${moves.length} ${JSON.stringify([onItself, onParent, intoChild])}`,
+	);
+
+	// Reorder: the person moves columns and sheets with the menu and by drag, on a workbook of
+	// its own, so the checks above keep their column order.
+	const reorderCreated = await call("create_workbook", {
+		title: "순서 바꾸기",
+		sheets: [
+			{
+				name: "가",
+				columns: ["A", "B", "C"].map((name) => ({ name, type: "text" })),
+			},
+			{ name: "나" },
+			{ name: "다" },
+		],
+		reason: "순서 바꾸기 확인용 workbook 생성",
+	});
+	const reorderId = /workbook (\S+)/.exec(reorderCreated)?.[1];
+	await page.goto(`${base}/w/${encodeURIComponent(reorderId)}`);
+	const COLUMN_HEADERS = ".rdg [role=columnheader]";
+	const SHEET_TABS = 'nav[aria-label="시트"] > div';
+	const inOrder = (selector, expected) =>
+		page
+			.waitForFunction(
+				(s, e) =>
+					[...document.querySelectorAll(s)]
+						.map((el) => el.textContent.trim())
+						.filter((text) => text !== "")
+						.join(",") === e,
+				{ timeout: 6000, polling: 100 },
+				selector,
+				expected,
+			)
+			.then(
+				() => true,
+				() => false,
+			);
+	// A mouse drag in headless Firefox fires dragstart but never drop, so the page gets the drag
+	// events from a script. The pauses let React render the drop targets between the events.
+	const dragOnto = async (selector, from, to) => {
+		for (const type of ["dragstart", "dragenter", "dragover", "drop", "dragend"]) {
+			await page.evaluate(
+				(s, f, t, event) => {
+					const find = (text) =>
+						[...document.querySelectorAll(s)].find((el) => el.textContent.trim() === text);
+					window.e2eDrag ??= new DataTransfer();
+					const target = ["dragstart", "dragend"].includes(event) ? find(f) : find(t);
+					target.dispatchEvent(
+						new DragEvent(event, {
+							bubbles: true,
+							cancelable: true,
+							dataTransfer: window.e2eDrag,
+						}),
+					);
+					if (event === "dragend") window.e2eDrag = undefined;
+				},
+				selector,
+				from,
+				to,
+				type,
+			);
+			await sleep(50);
+		}
+	};
+	check("the reorder workbook shows its columns in order", await inOrder(COLUMN_HEADERS, "A,B,C"));
+
+	await page.click('button[aria-label="\\"B\\" 열 옵션"]');
+	await clickMenuItem(/왼쪽으로 이동/);
+	check(
+		"moving a column left from its menu changes the header order and reaches the timeline",
+		(await inOrder(COLUMN_HEADERS, "B,A,C")) &&
+			(await has("aside ol > li:first-child", '"B" 열의 순서를 바꿨습니다')),
+	);
+	await page.click('button[aria-label="\\"B\\" 열 옵션"]');
+	await sleep(300);
+	const edge = await page.$$eval("[role=menuitem]", (items) =>
+		items
+			.filter((item) => item.textContent.includes("이동"))
+			.map((item) => `${item.textContent}:${item.hasAttribute("data-disabled")}`),
+	);
+	check(
+		"the first column cannot move further left",
+		edge.join(",") === "왼쪽으로 이동:true,오른쪽으로 이동:false",
+		edge.join(","),
+	);
+	await page.keyboard.press("Escape");
+
+	await dragOnto(COLUMN_HEADERS, "A", "C");
+	check(
+		"a column dragged onto a column to its right lands after it",
+		(await inOrder(COLUMN_HEADERS, "B,C,A")) &&
+			(await has("aside ol > li:first-child", '"A" 열의 순서를 바꿨습니다')),
+	);
+	await dragOnto(COLUMN_HEADERS, "A", "B");
+	check(
+		"a column dragged onto the first column takes the first place",
+		await inOrder(COLUMN_HEADERS, "A,B,C"),
+	);
+
+	check("the reorder workbook shows its sheets in order", await inOrder(SHEET_TABS, "가,나,다"));
+	await clickText(`${SHEET_TABS} > button`, "나");
+	await page.click('button[aria-label="\\"나\\" 시트 옵션"]');
+	await clickMenuItem(/오른쪽으로 이동/);
+	check(
+		"moving a sheet right from its menu changes the tab order and reaches the timeline",
+		(await inOrder(SHEET_TABS, "가,다,나")) &&
+			(await has("aside ol > li:first-child", '"나" 시트의 순서를 바꿨습니다')),
+	);
+	await dragOnto(SHEET_TABS, "가", "나");
+	check(
+		"a sheet tab dragged onto a tab to its right lands after it and reaches the timeline",
+		(await inOrder(SHEET_TABS, "다,나,가")) &&
+			(await has("aside ol > li:first-child", '"가" 시트의 순서를 바꿨습니다')),
+	);
+	await dragOnto(SHEET_TABS, "가", "다");
+	check(
+		"a sheet tab dragged onto the first tab takes the first place",
+		await inOrder(SHEET_TABS, "가,다,나"),
+	);
+
+	// Rows: the person moves rows with the row panel by keyboard, and with the grid handle.
+	await call("write_rows", {
+		workbook: reorderId,
+		sheet: "가",
+		reason: "행 순서 확인용 행 추가",
+		rows: ["일", "이", "삼"].map((name) => ({ cells: { A: name } })),
+	});
+	await clickText(`${SHEET_TABS} > button`, "가");
+	const columnDragData = await page.evaluate(() => {
+		const header = [...document.querySelectorAll(".rdg [role=columnheader]")].find(
+			(el) => el.textContent.trim() === "B",
+		);
+		const data = new DataTransfer();
+		for (const type of ["dragstart", "dragend"])
+			header.dispatchEvent(
+				new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }),
+			);
+		return data.getData("text/plain");
+	});
+	check(
+		"a column header drag carries data, as Firefox needs",
+		columnDragData === "B",
+		columnDragData,
+	);
+
+	const ROW_TITLES = '.rdg-row [aria-colindex="2"]';
+	const MOVE_UP = 'aside button[aria-label="위로 이동"]';
+	const MOVE_DOWN = 'aside button[aria-label="아래로 이동"]';
+	const revOf = async (workbook) =>
+		(await fetch(`${base}/api/workbooks/${encodeURIComponent(workbook)}`).then((r) => r.json()))
+			.rev;
+	check("the reorder sheet shows its rows in order", await inOrder(ROW_TITLES, "일,이,삼"));
+	await page.focus('button[aria-label="\\"일\\" 열기"]');
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(MOVE_DOWN);
+	const rowEdge = [
+		await page.$eval(MOVE_UP, (el) => el.disabled),
+		await page.$eval(MOVE_DOWN, (el) => el.disabled),
+	];
+	check(
+		"the first row cannot move further up",
+		rowEdge.join(",") === "true,false",
+		rowEdge.join(","),
+	);
+	await page.focus(MOVE_DOWN);
+	await page.keyboard.press("Enter");
+	check(
+		"moving a row down by keyboard in the row panel changes the row order",
+		await inOrder(ROW_TITLES, "이,일,삼"),
+	);
+	await page.focus(MOVE_UP);
+	await page.keyboard.press("Enter");
+	check(
+		"moving a row up by keyboard in the row panel changes the row order",
+		await inOrder(ROW_TITLES, "일,이,삼"),
+	);
+	await page.click('aside button[aria-label="타임라인으로 돌아가기"]');
+	check(
+		"a row move reaches the timeline",
+		await has("aside ol > li:first-child", '"일" 행의 순서를 바꿨습니다'),
+	);
+
+	// Rows: a drag on the row numbers selects rows, and a drag on selected rows moves them. The
+	// grid follows the pointer itself, with no drag events, so the mouse is real from here on.
+	const rowHeader = async (title) => {
+		const cell = await page.evaluateHandle(
+			(s, t) =>
+				[...document.querySelectorAll(s)]
+					.find((el) => el.textContent.trim() === t)
+					.closest("[role=row]")
+					.querySelector("[role=gridcell]"),
+			ROW_TITLES,
+			title,
+		);
+		const box = await cell.asElement().boundingBox();
+		// The row number is at the left of the cell.
+		return { x: box.x + 10, y: box.y + box.height / 2 };
+	};
+	const dragRows = async (from, to) => {
+		const a = await rowHeader(from);
+		const b = await rowHeader(to);
+		await page.mouse.move(a.x, a.y);
+		await page.mouse.down();
+		await page.mouse.move(a.x, a.y + 8, { steps: 3 });
+		await page.mouse.move(b.x, b.y, { steps: 6 });
+		await sleep(150);
+		await page.mouse.up();
+		await sleep(200);
+	};
+	const selectedRows = () =>
+		page.$$eval(".rdg-row", (rows) =>
+			rows
+				.filter((row) => row.querySelector(".row-header-selected") !== null)
+				.map((row) => row.querySelector('[aria-colindex="2"]').textContent.trim())
+				.join(","),
+		);
+	const revStart = await revOf(reorderId);
+	await dragRows("일", "이");
+	check(
+		"a drag on the row numbers selects those rows and moves nothing",
+		(await selectedRows()) === "일,이" && (await revOf(reorderId)) === revStart,
+		await selectedRows(),
+	);
+	await dragRows("일", "삼");
+	check(
+		"selected rows dragged onto a row below them land after it",
+		await inOrder(ROW_TITLES, "삼,일,이"),
+	);
+	check("several rows move in one change", (await revOf(reorderId)) === revStart + 1);
+	check("the moved rows stay selected", (await selectedRows()) === "일,이", await selectedRows());
+	// The last cell of each CSV line of a `read_rows` result.
+	const readOrder = async (args) =>
+		(await call("read_rows", args))
+			.split(/\r?\n/)
+			.flatMap((line) => /^r\d+,[^,]*,(.+)$/.exec(line)?.[1] ?? [])
+			.join(",");
+	const agentOrder = await readOrder({ workbook: reorderId, sheet: "가", columns: ["A"] });
+	check(
+		"an agent reads the rows in the order the person gave them",
+		agentOrder === "삼,일,이",
+		agentOrder,
+	);
+	await dragRows("이", "삼");
+	check(
+		"selected rows dragged onto a row above them land before it",
+		await inOrder(ROW_TITLES, "일,이,삼"),
+	);
+	const oneRow = await rowHeader("이");
+	await page.mouse.click(oneRow.x, oneRow.y);
+	await sleep(150);
+	check(
+		"a click on one of the selected rows selects that row alone",
+		(await selectedRows()) === "이",
+		await selectedRows(),
+	);
+	const revHeld = await revOf(reorderId);
+	await dragRows("이", "이");
+	await sleep(300);
+	check("a selected row dropped on itself sends nothing", (await revOf(reorderId)) === revHeld);
+	// The page loses a press when the person switches to another window before the button comes up.
+	const pressed = await rowHeader("이");
+	const elsewhere = await rowHeader("삼");
+	await page.mouse.move(pressed.x, pressed.y);
+	await page.mouse.down();
+	await page.mouse.move(pressed.x, pressed.y + 8, { steps: 3 });
+	await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+	await page.mouse.move(elsewhere.x, elsewhere.y, { steps: 4 });
+	await page.mouse.up();
+	await sleep(300);
+	check("a press that the page lost moves no row", (await revOf(reorderId)) === revHeld);
+
+	// Cells: a drag across cells selects them, and copy and paste carry their text to another sheet.
+	const clipCreated = await call("create_workbook", {
+		title: "복사와 붙여넣기",
+		sheets: ["원본", "사본"].map((name) => ({
+			name,
+			columns: [
+				{ name: "이름", type: "text" },
+				{ name: "수량", type: "number" },
+				{ name: "완료", type: "checkbox" },
+			],
+		})),
+		reason: "복사와 붙여넣기 확인용 workbook 생성",
+	});
+	const clipId = /workbook (\S+)/.exec(clipCreated)?.[1];
+	await call("write_rows", {
+		workbook: clipId,
+		sheet: "원본",
+		reason: "복사할 행 추가",
+		rows: [
+			{ cells: { 이름: "사과", 수량: 3, 완료: true } },
+			{ cells: { 이름: "배", 수량: 5 } },
+			{ cells: { 이름: "=합계", 수량: 8 } },
+		],
+	});
+	await page.goto(`${base}/w/${encodeURIComponent(clipId)}`);
+	await has(ROW_TITLES, "사과");
+	const cellAt = async (text) => {
+		const cell = await page.evaluateHandle(
+			(t) =>
+				[...document.querySelectorAll(".rdg [role=gridcell]")].find(
+					(el) => el.textContent.trim() === t,
+				),
+			text,
+		);
+		const box = await cell.asElement().boundingBox();
+		return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	};
+	const selectedCells = () =>
+		page.$$eval(".rdg .cell-selected", (cells) =>
+			cells.map((cell) => cell.textContent.trim()).join(","),
+		);
+	/** Presses Control and `key`, and gives the text that a copy put on the clipboard. */
+	const command = async (key) => {
+		const copied = page.evaluate(
+			() =>
+				new Promise((resolve) => {
+					const taken = (event) => resolve(event.clipboardData.getData("text/plain"));
+					window.addEventListener("copy", taken, { once: true });
+					setTimeout(() => {
+						window.removeEventListener("copy", taken);
+						resolve(null);
+					}, 800);
+				}),
+		);
+		await page.keyboard.down("Control");
+		await page.keyboard.press(key);
+		await page.keyboard.up("Control");
+		return copied;
+	};
+	const from = await cellAt("사과");
+	const to = await cellAt("5");
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(to.x, to.y, { steps: 6 });
+	await page.mouse.up();
+	check(
+		"a drag across cells selects the rectangle between them",
+		(await selectedCells()) === "사과,3,배,5",
+		await selectedCells(),
+	);
+	// The class alone does not show: the grid's own styles once hid the colour of a selected cell.
+	const tinted = await page.evaluate(() => {
+		const colour = (selector) => getComputedStyle(document.querySelector(selector)).backgroundColor;
+		return colour(".rdg .cell-selected") !== colour(".rdg [role=gridcell]:not(.cell-selected)");
+	});
+	check("a selected cell has its own background colour", tinted);
+	await page.keyboard.down("Shift");
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.up("Shift");
+	check(
+		"Shift and an arrow key grow the selection",
+		(await selectedCells()) === "사과,3,배,5,=합계,8",
+		await selectedCells(),
+	);
+	const copiedText = await command("KeyC");
+	check(
+		"copy gives the selected cells as tab separated text, exactly as they are",
+		copiedText === "사과\t3\r\n배\t5\r\n=합계\t8",
+		JSON.stringify(copiedText),
+	);
+	// The other sheet has no row: its corner selects it, and the paste adds the rows.
+	await clickText(`${SHEET_TABS} > button`, "사본");
+	await page.click('.rdg [role=columnheader] button[aria-label="모든 셀 선택"]');
+	await command("KeyV");
+	// The cells of each CSV line of a `read_rows` result, after the row id and the body mark.
+	const sheetText = async () =>
+		(await call("read_rows", { workbook: clipId, sheet: "사본" }))
+			.split(/\r?\n/)
+			.flatMap((line) => /^r\d+,[^,]*,(.+)$/.exec(line)?.[1] ?? [])
+			.join(" | ");
+	await has(ROW_TITLES, "=합계");
+	check(
+		"paste in another sheet adds the copied rows, and an agent reads them",
+		(await sheetText()) === "사과,3,false | 배,5,false | =합계,8,false",
+		await sheetText(),
+	);
+	const second = await cellAt("배");
+	await page.mouse.click(second.x, second.y);
+	await command("KeyV");
+	await sleep(400);
+	check(
+		"paste at a cell writes from that cell down and adds the row that is missing",
+		(await sheetText()) === "사과,3,false | 사과,3,false | 배,5,false | =합계,8,false",
+		await sheetText(),
+	);
+	check(
+		"a paste is one entry in the timeline",
+		(await revOf(clipId)) === 4,
+		String(await revOf(clipId)),
+	);
+	const everything = await command("KeyA").then(selectedCells);
+	check("Control and A select every cell", everything.split(",").length === 12, everything);
+
+	// A large sheet: the grid draws only the visible rows. A row dragged to the bottom edge
+	// scrolls the grid until the last row is there to drop on.
+	const bigCreated = await call("create_workbook", {
+		title: "많은 행",
+		sheets: [{ name: "목록", columns: [{ name: "이름", type: "text" }] }],
+		reason: "많은 행에서 순서 바꾸기 확인용 workbook 생성",
+	});
+	const bigId = /workbook (\S+)/.exec(bigCreated)?.[1];
+	await call("write_rows", {
+		workbook: bigId,
+		sheet: "목록",
+		reason: "행 300개 추가",
+		rows: Array.from({ length: 300 }, (_, n) => ({ cells: { 이름: `행 ${n + 1}` } })),
+	});
+	await page.goto(`${base}/w/${encodeURIComponent(bigId)}`);
+	await has(ROW_TITLES, "행 1");
+	const top = await rowHeader("행 1");
+	await page.mouse.click(top.x, top.y);
+	await page.mouse.move(top.x, top.y);
+	await page.mouse.down();
+	await page.mouse.move(top.x, top.y + 10, { steps: 3 });
+	const gridBox = await (await page.$(".rdg")).boundingBox();
+	await page.mouse.move(top.x, gridBox.y + gridBox.height - 4, { steps: 4 });
+	const scrolledToEnd = await has(ROW_TITLES, "행 300");
+	if (scrolledToEnd) {
+		const bottom = await rowHeader("행 300");
+		await page.mouse.move(bottom.x, bottom.y, { steps: 3 });
+		await sleep(200);
+	}
+	await page.mouse.up();
+	await sleep(300);
+	const bigTail = await readOrder({ workbook: bigId, sheet: "목록", offset: 298 });
+	check(
+		"in a sheet of 300 rows, a row dragged to the bottom edge scrolls the grid and lands last",
+		scrolledToEnd && bigTail === "행 300,행 1",
+		bigTail,
+	);
+	const marks = await page.$$eval(
+		".rdg-row",
+		(rows) => rows.filter((row) => /opacity-50|row-drop/.test(row.className)).length,
+	);
+	check("after the move no row shows a moving mark", marks === 0, String(marks));
 
 	await page.setViewport({ width: 1000, height: 800 });
 	await sleep(400);

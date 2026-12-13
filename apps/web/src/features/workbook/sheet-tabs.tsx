@@ -1,7 +1,8 @@
 import type { Sheet, SheetId } from "@duo-seen/core";
-import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { m } from "../../shared/messages.ts";
+import { moveAfter } from "../../shared/move.ts";
 import { FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
@@ -28,6 +29,18 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 	const { workbook } = useWorkbookState();
 	const write = useWrite();
 	const [dialog, setDialog] = useState<SheetDialog>(null);
+	const [dragged, setDragged] = useState<SheetId | null>(null);
+	const [over, setOver] = useState<SheetId | null>(null);
+	const ids = workbook.sheets.map((sheet) => sheet.id);
+
+	const moveSheet = (sheetId: SheetId, target: SheetId) => {
+		const after = moveAfter(ids, sheetId, target);
+		if (after !== undefined) void write([{ op: "sheet.move", sheetId, after }]);
+	};
+	const endDrag = () => {
+		setDragged(null);
+		setOver(null);
+	};
 
 	const addSheet = async () => {
 		const change = await write([
@@ -46,12 +59,47 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 			aria-label={m.sheets}
 			className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-neutral-200 px-3"
 		>
-			{workbook.sheets.map((sheet) => {
+			{workbook.sheets.map((sheet, index) => {
 				const active = sheet.id === activeSheetId;
+				const left = ids[index - 1];
+				const right = ids[index + 1];
+				const droppable = dragged !== null && dragged !== sheet.id;
+				// The dragged sheet takes this place: after this tab from the left, before it from the right.
+				const mark =
+					droppable && over === sheet.id
+						? ids.indexOf(dragged) < index
+							? "shadow-[inset_-2px_0_0_var(--color-blue-500)]"
+							: "shadow-[inset_2px_0_0_var(--color-blue-500)]"
+						: "";
 				return (
+					// biome-ignore lint/a11y/noStaticElementInteractions: drag is the mouse path, the sheet menu moves a sheet by keyboard.
 					<div
 						key={sheet.id}
-						className={`flex shrink-0 items-center border-b-2 ${active ? "border-neutral-900" : "border-transparent"}`}
+						draggable
+						className={`flex shrink-0 items-center border-b-2 ${active ? "border-neutral-900" : "border-transparent"} ${dragged === sheet.id ? "opacity-50" : ""} ${mark}`}
+						onDragStart={(event) => {
+							event.dataTransfer.effectAllowed = "move";
+							// Firefox starts a drag only when it carries data.
+							event.dataTransfer.setData("text/plain", sheet.name);
+							setDragged(sheet.id);
+						}}
+						onDragEnd={endDrag}
+						onDragOver={(event) => {
+							if (!droppable) return;
+							event.preventDefault();
+							setOver(sheet.id);
+						}}
+						onDragLeave={(event) => {
+							const to = event.relatedTarget;
+							if (!(to instanceof Node && event.currentTarget.contains(to)))
+								setOver((current) => (current === sheet.id ? null : current));
+						}}
+						onDrop={(event) => {
+							if (!droppable) return;
+							event.preventDefault();
+							moveSheet(dragged, sheet.id);
+							endDrag();
+						}}
 					>
 						<button
 							type="button"
@@ -70,6 +118,20 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 										label: m.renameSheet,
 										icon: <Pencil size={14} />,
 										onSelect: () => setDialog({ kind: "rename", sheet }),
+									},
+									{
+										kind: "item",
+										label: m.moveLeft,
+										icon: <ArrowLeft size={14} />,
+										disabled: left === undefined,
+										onSelect: () => left !== undefined && moveSheet(sheet.id, left),
+									},
+									{
+										kind: "item",
+										label: m.moveRight,
+										icon: <ArrowRight size={14} />,
+										disabled: right === undefined,
+										onSelect: () => right !== undefined && moveSheet(sheet.id, right),
 									},
 									{
 										kind: "item",

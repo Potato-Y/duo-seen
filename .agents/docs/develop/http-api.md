@@ -52,16 +52,19 @@ This is the reference for the routes that the web client uses. The server serves
 | `sheet.add` | `name`, `columns?: { name, type, options? }[]`, `after?` |
 | `sheet.update` | `sheetId`, `name` |
 | `sheet.delete` | `sheetId` |
+| `sheet.move` | `sheetId`, `after` |
 | `column.add` | `sheetId`, `name`, `type`, `options?: string[]`, `after?` |
 | `column.update` | `sheetId`, `columnId`, `name?`, `type?`, `options?: { id?, name }[]` |
 | `column.delete` | `sheetId`, `columnId` |
+| `column.move` | `sheetId`, `columnId`, `after` |
 | `row.add` | `sheetId`, `cells?`, `body?`, `after?` |
 | `row.update` | `sheetId`, `rowId`, `cells` |
 | `row.delete` | `sheetId`, `rowId` |
+| `row.move` | `sheetId`, `rowId`, `after` |
 | `body.set` | `sheetId`, `rowId`, `body` |
 | `change.annotate` | `rev`, `reason` |
 
-- `after` is an id, `null` for the first position, or absent for the last position.
+- `after` is an id, `null` for the first position, or absent for the last position. A move must give `after`: an id or `null`. A move to the place where the item already is changes nothing.
 - `cells` maps a column id to a cell input. `null` clears the cell.
 - A cell input is the value in state or text that the column type can parse. A `select` cell takes an option name. A `multi_select` cell takes an array of option names. A name that the column does not have yet becomes a new option.
 - `column.update` with `options` gives the full list. An entry with an `id` keeps or renames that option. An entry without an `id` is new. An option that is missing from the list is removed, and `prepare` clears it from every cell.

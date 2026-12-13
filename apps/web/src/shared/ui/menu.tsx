@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { type ReactElement, type ReactNode, useRef } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { MENU_ITEM, POPOVER } from "./classes.ts";
 
 export type MenuEntry =
@@ -9,6 +9,7 @@ export type MenuEntry =
 			readonly label: string;
 			readonly icon?: ReactNode;
 			readonly danger?: boolean;
+			readonly disabled?: boolean;
 			readonly onSelect: () => void;
 	  }
 	| {
@@ -34,6 +35,7 @@ function renderEntries(entries: readonly MenuEntry[]): ReactNode[] {
 					<DropdownMenu.Item
 						key={key}
 						className={`${MENU_ITEM} ${entry.danger === true ? "text-red-600" : ""}`}
+						disabled={entry.disabled === true}
 						onSelect={entry.onSelect}
 					>
 						{entry.icon}
@@ -83,9 +85,17 @@ type MenuProps = {
 
 export function Menu({ trigger, entries, align = "start" }: MenuProps) {
 	const content = useRef<HTMLDivElement>(null);
+	const [open, setOpen] = useState(false);
+	// The trigger opens on pointerdown, so a drag that starts on it would leave the menu open.
+	useEffect(() => {
+		if (!open) return;
+		const close = () => setOpen(false);
+		document.addEventListener("dragstart", close);
+		return () => document.removeEventListener("dragstart", close);
+	}, [open]);
 	return (
 		// Not modal: a modal menu traps focus, so an editor that an item opens could not take it.
-		<DropdownMenu.Root modal={false}>
+		<DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
 			<DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
 			<DropdownMenu.Portal>
 				<DropdownMenu.Content

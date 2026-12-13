@@ -230,3 +230,109 @@ test("an option id cannot appear twice in the option list of a column", () => {
 		codeOf(() => write(log, [{ op: "column.update", sheetId: "s1", columnId: "c2", options }])),
 	).toBe("invalid_input");
 });
+
+test("a column moves to follow another column, or to the front", () => {
+	let log = startLog("Order", [
+		{
+			op: "sheet.add",
+			name: "S",
+			columns: [
+				{ name: "A", type: "text" },
+				{ name: "B", type: "text" },
+				{ name: "C", type: "text" },
+			],
+		},
+	]);
+	const order = () => first(log.state.sheets).columns.map((column) => column.name);
+	log = write(log, [{ op: "column.move", sheetId: "s1", columnId: "c1", after: "c3" }]);
+	expect(order()).toEqual(["B", "C", "A"]);
+	log = write(log, [{ op: "column.move", sheetId: "s1", columnId: "c3", after: null }]);
+	expect(order()).toEqual(["C", "B", "A"]);
+	// The cells stay with their column.
+	log = write(log, [{ op: "row.add", sheetId: "s1", cells: { c1: "a", c2: "b", c3: "c" } }]);
+	log = write(log, [{ op: "column.move", sheetId: "s1", columnId: "c2", after: "c1" }]);
+	expect(order()).toEqual(["C", "A", "B"]);
+	expect(first(log.state.sheets).rows[0]?.cells).toEqual({ c1: "a", c2: "b", c3: "c" });
+});
+
+test("a sheet moves to follow another sheet, or to the front", () => {
+	let log = startLog("Sheets", [
+		{ op: "sheet.add", name: "One" },
+		{ op: "sheet.add", name: "Two" },
+		{ op: "sheet.add", name: "Three" },
+	]);
+	const order = () => log.state.sheets.map((sheet) => sheet.name);
+	log = write(log, [{ op: "sheet.move", sheetId: "s3", after: null }]);
+	expect(order()).toEqual(["Three", "One", "Two"]);
+	log = write(log, [{ op: "sheet.move", sheetId: "s3", after: "s2" }]);
+	expect(order()).toEqual(["One", "Two", "Three"]);
+});
+
+test("a move to the place where the item already is produces no change", () => {
+	const log = startLog("Same", [
+		{
+			op: "sheet.add",
+			name: "S",
+			columns: [
+				{ name: "A", type: "text" },
+				{ name: "B", type: "text" },
+			],
+		},
+		{ op: "sheet.add", name: "T" },
+	]);
+	expect(write(log, [{ op: "column.move", sheetId: "s1", columnId: "c2", after: "c1" }])).toBe(log);
+	expect(write(log, [{ op: "column.move", sheetId: "s1", columnId: "c1", after: null }])).toBe(log);
+	expect(write(log, [{ op: "sheet.move", sheetId: "s2", after: "s1" }])).toBe(log);
+});
+
+test("a move after itself or after an unknown item is refused", () => {
+	const log = startLog("Bad", [
+		{ op: "sheet.add", name: "S", columns: [{ name: "A", type: "text" }] },
+	]);
+	const move = (after: "c1" | "c9") =>
+		codeOf(() => write(log, [{ op: "column.move", sheetId: "s1", columnId: "c1", after }]));
+	expect(move("c1")).toBe("invalid_input");
+	expect(move("c9")).toBe("not_found");
+	expect(codeOf(() => write(log, [{ op: "sheet.move", sheetId: "s1", after: "s1" }]))).toBe(
+		"invalid_input",
+	);
+	expect(codeOf(() => write(log, [{ op: "sheet.move", sheetId: "s9", after: null }]))).toBe(
+		"not_found",
+	);
+});
+
+test("a row moves to follow another row, or to the front, and keeps its cells and body", () => {
+	let log = startLog("Rows", [
+		{ op: "sheet.add", name: "S", columns: [{ name: "A", type: "text" }] },
+	]);
+	const body = { root: "t", elements: { t: { type: "Text", props: { text: "kept" } } } };
+	log = write(log, [
+		{ op: "row.add", sheetId: "s1", cells: { c1: "one" }, body },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "two" } },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "three" } },
+	]);
+	const order = () => first(log.state.sheets).rows.map((row) => row.cells.c1);
+	log = write(log, [{ op: "row.move", sheetId: "s1", rowId: "r1", after: "r3" }]);
+	expect(order()).toEqual(["two", "three", "one"]);
+	log = write(log, [{ op: "row.move", sheetId: "s1", rowId: "r3", after: null }]);
+	expect(order()).toEqual(["three", "two", "one"]);
+	expect(first(log.state.sheets).bodies).toEqual({ r1: body });
+	expect(log.changes.at(-1)?.names).toEqual({ s1: "S", r3: "three" });
+});
+
+test("a row move to the same place changes nothing, and a bad target is refused", () => {
+	let log = startLog("Rows", [
+		{ op: "sheet.add", name: "S", columns: [{ name: "A", type: "text" }] },
+	]);
+	log = write(log, [
+		{ op: "row.add", sheetId: "s1", cells: { c1: "one" } },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "two" } },
+	]);
+	expect(write(log, [{ op: "row.move", sheetId: "s1", rowId: "r2", after: "r1" }])).toBe(log);
+	expect(write(log, [{ op: "row.move", sheetId: "s1", rowId: "r1", after: null }])).toBe(log);
+	const move = (rowId: "r1" | "r9", after: "r1" | "r9" | null) =>
+		codeOf(() => write(log, [{ op: "row.move", sheetId: "s1", rowId, after }]));
+	expect(move("r1", "r1")).toBe("invalid_input");
+	expect(move("r1", "r9")).toBe("not_found");
+	expect(move("r9", null)).toBe("not_found");
+});

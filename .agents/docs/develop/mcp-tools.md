@@ -56,6 +56,10 @@ The status line reads `rows 1-50 of 213 matched (sheet has 480) | rev 57`. When 
 | `add_column` | `sheet`, `name`, `type`, `options?`, `after?` |
 | `update_column` | `sheet`, `column`, `name?`, `type?`, `options?`, `rename_options?` |
 | `delete_column` | `sheet`, `column` |
+| `move_sheet` | `sheet`, `after` |
+| `move_column` | `sheet`, `column`, `after` |
+
+In a move, `after` is the name of the sheet or column to follow, or `null` for the first position.
 
 `options` is the full list of option names. An option that is left out is removed and cleared from its cells. `rename_options` maps an old option name to a new one. A renamed option keeps its id, so its cells keep their value.
 
@@ -69,7 +73,7 @@ The description of a change is the text that a person wrote for it later, or els
 
 ## `write_rows`
 
-`rows` is an array of `{ id?, cells, body? }`. An entry with an `id` updates that row and leaves unnamed columns unchanged. An entry without an `id` adds a row at the end. In `cells`, a key is a column name and `null` clears the cell.
+`rows` is an array of `{ id?, cells?, body?, after? }`. An entry with an `id` updates that row and leaves unnamed columns unchanged. An entry without an `id` adds a row at the end. In `cells`, a key is a column name and `null` clears the cell. `after` puts the row after the row with that id, or first when it is `null`. It must name a row that exists before the call. An entry with only `id` and `after` moves a row.
 
 ## The agent name
 

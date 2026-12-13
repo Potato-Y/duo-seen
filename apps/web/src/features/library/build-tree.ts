@@ -67,3 +67,61 @@ export function moveTargets(tree: readonly TreeNode[], moving: string | null): M
 	visit(tree);
 	return targets;
 }
+
+/**
+ * The workbook that a drop of `id` on `folder` moves, or `null` when the drop sends nothing: the id
+ * is not in the library, or the workbook is already in that folder.
+ */
+export function workbookToMove(
+	workbooks: readonly WorkbookSummary[],
+	id: string,
+	folder: string,
+): WorkbookSummary | null {
+	const workbook = workbooks.find((candidate) => candidate.id === id);
+	return workbook === undefined || workbook.folder === folder ? null : workbook;
+}
+
+/**
+ * The folder that a drop of the folder `path` on `folder` moves, or `null` when the drop sends
+ * nothing: the folder is already there, or it would go into itself or below itself.
+ */
+export function folderToMove(path: string, folder: string): string | null {
+	const stays = path === ROOT_FOLDER || parentFolder(path) === folder || isInFolder(folder, path);
+	return stays ? null : path;
+}
+
+/** `base`, or `base 2`, `base 3`, and so on: the first name that no folder in `parent` has, in any case. */
+export function freeFolderName(tree: readonly TreeNode[], parent: string, base: string): string {
+	const find = (nodes: readonly TreeNode[]): readonly TreeNode[] => {
+		for (const node of nodes) {
+			if (node.kind !== "folder" || !isInFolder(parent, node.path)) continue;
+			return node.path.length === parent.length ? node.children : find(node.children);
+		}
+		return [];
+	};
+	const siblings = parent === ROOT_FOLDER ? tree : find(tree);
+	const taken = new Set(
+		siblings.flatMap((node) => (node.kind === "folder" ? [node.name.toLowerCase()] : [])),
+	);
+	let name = base;
+	for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${base} ${n}`;
+	return name;
+}
+
+/**
+ * The nodes whose name contains `query`, without regard to case or the spaces around it. A folder
+ * whose name matches keeps all it holds. Another folder stays with only what matches inside it.
+ */
+export function filterTree(tree: readonly TreeNode[], query: string): readonly TreeNode[] {
+	const needle = query.trim().toLowerCase();
+	if (needle === "") return tree;
+	const matches = (text: string) => text.toLowerCase().includes(needle);
+	const keep = (nodes: readonly TreeNode[]): TreeNode[] =>
+		nodes.flatMap((node): TreeNode[] => {
+			if (node.kind === "workbook") return matches(node.workbook.title) ? [node] : [];
+			if (matches(node.name)) return [node];
+			const children = keep(node.children);
+			return children.length === 0 ? [] : [{ ...node, children }];
+		});
+	return keep(tree);
+}

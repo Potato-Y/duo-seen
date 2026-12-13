@@ -187,6 +187,23 @@ describe("storage", () => {
 		expect(JSON.parse(await readFile(file, "utf8")).pid).toBe(server.child.pid);
 	});
 
+	it("keeps an id that an older version made from the title, which still lists, opens, and takes writes", async () => {
+		const first = await start();
+		const made = await createWorkbook(first);
+		await stop(first);
+		const old = "전기차-조사-3f9k";
+		await rename(join(dataDir, "workbooks", made), join(dataDir, "workbooks", old));
+
+		const second = await start();
+		const listed = (await (await api(second, "/api/workbooks")).json()) as {
+			workbooks: { id: string }[];
+		};
+		expect(listed.workbooks.map((workbook) => workbook.id)).toEqual([old]);
+		await addRow(second, encodeURIComponent(old), "Samsung SDI");
+		const state = await getWorkbook(second, encodeURIComponent(old));
+		expect(state).toMatchObject({ id: old, title: "Competitors", rev: 2 });
+	});
+
 	it("refuses to start a second server on the same data directory", async () => {
 		const first = await start();
 		const second = launch(dataDir);
@@ -451,6 +468,17 @@ describe("responses", () => {
 		);
 		expect(snapshot).toBe(`${BOM}_id,Name\r\nr1,=HYPERLINK(1)\r\n`);
 	});
+
+	it("the README of a workbook directory starts with the title, and follows a rename", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const readme = () => readFile(join(dataDir, "workbooks", id, "README.md"), "utf8");
+		expect((await readme()).split("\n")[0]).toBe("# Competitors");
+		const inputs = [{ op: "workbook.update", title: "배터리\n조사" }];
+		expect((await api(server, `/api/workbooks/${id}/changes`, { inputs })).status).toBe(200);
+		// A line break in a title would end the heading early.
+		expect((await readme()).split("\n")[0]).toBe("# 배터리 조사");
+	});
 });
 
 /** A GET with a `Host` header of our choosing, which `fetch` does not allow. */
@@ -532,7 +560,8 @@ describe("MCP tools", () => {
 			reason: "Start the supplier research",
 		});
 		const id = /workbook (\S+)/.exec(created.text)?.[1] ?? "";
-		expect(id).toMatch(/^suppliers-/);
+		// The id holds no part of the title (ADR 0015).
+		expect(id).toMatch(/^[a-z0-9]{10}$/);
 
 		const edited = await tool(client, "edit_workbook", {
 			workbook: id,
@@ -620,6 +649,89 @@ describe("MCP tools", () => {
 		expect(deleted.text).toBe("rev 5");
 		expect((await tool(client, "list_workbooks")).text).toContain("| Suppliers | / | rev 5 |");
 		expect((await tool(client, "list_workbooks")).text).toContain("Companies (2 rows)");
+		await client.close();
+	});
+
+	it("move a column and a sheet, and the order shows in reads and in the CSV on disk", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const edit = (actions: unknown[]) =>
+			tool(client, "edit_workbook", {
+				workbook: id,
+				reason: "Put the columns in reading order",
+				actions,
+			});
+		await edit([
+			{ action: "add_column", sheet: "Sheet 1", name: "Country", type: "text" },
+			{ action: "add_column", sheet: "Sheet 1", name: "Revenue", type: "number" },
+			{ action: "add_sheet", name: "Notes" },
+		]);
+		await tool(client, "write_rows", {
+			workbook: id,
+			sheet: "Sheet 1",
+			rows: [{ cells: { Name: "LG", Country: "KR", Revenue: 33.7 } }],
+			reason: "Add a row",
+		});
+
+		const moved = await edit([
+			{ action: "move_column", sheet: "Sheet 1", column: "Revenue", after: "Name" },
+			{ action: "move_column", sheet: "Sheet 1", column: "Country", after: null },
+			{ action: "move_sheet", sheet: "Notes", after: null },
+		]);
+		expect(moved.isError).toBe(false);
+		const rows = await tool(client, "read_rows", { workbook: id, sheet: "Sheet 1" });
+		expect(rows.text.split("\r\n").slice(0, 2)).toEqual([
+			"_id,_body,Country,Name,Revenue",
+			"r1,,KR,LG,33.7",
+		]);
+		const state = await getWorkbook(server, id);
+		expect(state.sheets.map((sheet) => sheet.name)).toEqual(["Notes", "Sheet 1"]);
+		const csv = await readFile(join(dataDir, "workbooks", id, "sheets", "s1-sheet-1.csv"), "utf8");
+		expect(csv).toBe(`${BOM}_id,Country,Name,Revenue\r\nr1,KR,LG,33.7\r\n`);
+		const changes = await tool(client, "get_changes", { workbook: id, since_rev: 3 });
+		expect(changes.text).toContain('Sheet 1: moved the column "Revenue"');
+		expect(changes.text).toContain('Moved the sheet "Notes"');
+
+		const unknown = await edit([
+			{ action: "move_column", sheet: "Sheet 1", column: "Name", after: "Nope" },
+		]);
+		expect(unknown.isError).toBe(true);
+		await client.close();
+	});
+
+	it("move rows and add a row at a position with write_rows", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const write = (rows: unknown[]) =>
+			tool(client, "write_rows", {
+				workbook: id,
+				sheet: "Sheet 1",
+				rows,
+				reason: "Order the rows",
+			});
+		const names = async () =>
+			(await tool(client, "read_rows", { workbook: id, sheet: "Sheet 1" })).text
+				.split("\r\n")
+				.slice(1, -1)
+				.map((line) => line.split(",")[2]);
+		await write([{ cells: { Name: "a" } }, { cells: { Name: "b" } }, { cells: { Name: "c" } }]);
+
+		// A move alone, a move with an update, and a new row at a position.
+		expect((await write([{ id: "r3", after: null }])).isError).toBe(false);
+		expect(await names()).toEqual(["c", "a", "b"]);
+		await write([
+			{ id: "r1", cells: { Name: "a2" }, after: "r2" },
+			{ cells: { Name: "d" }, after: "r3" },
+		]);
+		expect(await names()).toEqual(["c", "d", "b", "a2"]);
+
+		const csv = await readFile(join(dataDir, "workbooks", id, "sheets", "s1-sheet-1.csv"), "utf8");
+		expect(csv).toBe(`${BOM}_id,Name\r\nr3,c\r\nr4,d\r\nr2,b\r\nr1,a2\r\n`);
+		const changes = await tool(client, "get_changes", { workbook: id, since_rev: 2 });
+		expect(changes.text).toContain('Sheet 1: moved row "c"');
+		expect((await write([{ id: "r1", after: "r9" }])).isError).toBe(true);
 		await client.close();
 	});
 

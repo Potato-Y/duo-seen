@@ -16,14 +16,20 @@ export const KO_SUMMARY: SummaryMessages = {
 	sheetAdded: (sheet) => `"${sheet}" 시트를 추가했습니다`,
 	sheetRenamed: (from, to) => `시트 이름 변경: "${from}" → "${to}"`,
 	sheetDeleted: (sheet) => `"${sheet}" 시트를 삭제했습니다`,
+	sheetMoved: (sheet) => `"${sheet}" 시트의 순서를 바꿨습니다`,
 	columnAdded: (sheet, column) => `${sheet}: "${column}" 열을 추가했습니다`,
 	columnChanged: (sheet, column) => `${sheet}: "${column}" 열을 변경했습니다`,
 	columnDeleted: (sheet, column) => `${sheet}: "${column}" 열을 삭제했습니다`,
+	columnMoved: (sheet, column) => `${sheet}: "${column}" 열의 순서를 바꿨습니다`,
 	rowsAdded: (sheet, rows) =>
 		rows.length === 1
 			? `${sheet}: "${rows[0]}" 행을 추가했습니다`
 			: `${sheet}: 행 ${rows.length}개를 추가했습니다`,
 	rowUpdated: (sheet, row, fields) => `${sheet}: "${row}" 행을 수정했습니다 (${fields})`,
+	rowsMoved: (sheet, rows) =>
+		rows.length === 1
+			? `${sheet}: "${rows[0]}" 행의 순서를 바꿨습니다`
+			: `${sheet}: 행 ${rows.length}개의 순서를 바꿨습니다`,
 	rowsDeleted: (sheet, rows) =>
 		rows.length === 1
 			? `${sheet}: "${rows[0]}" 행을 삭제했습니다`
@@ -43,7 +49,6 @@ const en = {
 	delete: "Delete",
 	rename: "Rename",
 	close: "Close",
-	create: "Create",
 	networkError: "Could not reach the server.",
 	unexpectedResponse:
 		"The server answered in a form that this page does not know. Restart the server, then reload the page.",
@@ -53,7 +58,6 @@ const en = {
 	loading: "Loading…",
 
 	workbooks: "Workbooks",
-	newWorkbookPlaceholder: "New workbook title (optional)",
 	untitledWorkbook: "Untitled workbook",
 	newWorkbook: "New workbook",
 	noWorkbooks: "No workbooks yet. Create one to start.",
@@ -66,7 +70,13 @@ const en = {
 	newFolder: "New folder",
 	newWorkbookHere: "New workbook here",
 	newFolderInside: "New folder inside",
-	folderName: "Folder name",
+	newFolderName: "New folder",
+	newWorkbookTitle: "Title of the new workbook",
+	newFolderTitle: "Name of the new folder",
+	renameWorkbookLabel: (title: string) => `New title of the workbook "${title}"`,
+	renameFolderLabel: (name: string) => `New name of the folder "${name}"`,
+	searchLibrary: "Search workbooks and folders",
+	noSearchResults: "No workbook or folder matches.",
 	folderNameProblems: {
 		empty: "Enter a name.",
 		too_long: `Use at most ${MAX_FOLDER_NAME_LENGTH} characters.`,
@@ -74,7 +84,6 @@ const en = {
 		period: "A name cannot start or end with a period.",
 		reserved: "This name is reserved by Windows. Choose another.",
 	},
-	renameFolder: "Rename folder",
 	deleteFolder: "Delete folder",
 	folderOptions: (name: string) => `Options for the folder "${name}"`,
 	workbookOptions: (title: string) => `Options for the workbook "${title}"`,
@@ -126,6 +135,13 @@ const en = {
 	deleteRowBody: "Its cells and body are removed. You can restore them from the timeline.",
 	columnOptions: (name: string) => `Options for the column "${name}"`,
 	renameColumn: "Rename",
+	moveLeft: "Move left",
+	moveRight: "Move right",
+	moveUp: "Move up",
+	moveDown: "Move down",
+	selectAll: "Select all cells",
+	pasteCut: (count: number) =>
+		`The sheet has no column for the last ${count} pasted ${count === 1 ? "column" : "columns"}, so they were left out.`,
 	changeType: "Change type",
 	changeTypeTitle: (name: string, type: string) => `Change "${name}" to ${type}?`,
 	changeTypeBody:
@@ -244,7 +260,6 @@ const ko: Messages = {
 	delete: "삭제",
 	rename: "이름 바꾸기",
 	close: "닫기",
-	create: "만들기",
 	networkError: "서버에 연결할 수 없습니다.",
 	unexpectedResponse:
 		"서버의 응답 형식이 이 화면과 맞지 않습니다. 서버를 다시 시작한 뒤 페이지를 새로고침하세요.",
@@ -254,7 +269,6 @@ const ko: Messages = {
 	loading: "불러오는 중…",
 
 	workbooks: "워크북",
-	newWorkbookPlaceholder: "새 워크북 제목 (선택)",
 	untitledWorkbook: "제목 없는 워크북",
 	newWorkbook: "새 워크북",
 	noWorkbooks: "아직 워크북이 없습니다. 새로 만들어 시작하세요.",
@@ -266,7 +280,13 @@ const ko: Messages = {
 	newFolder: "새 폴더",
 	newWorkbookHere: "이 폴더에 새 워크북",
 	newFolderInside: "이 폴더 안에 새 폴더",
-	folderName: "폴더 이름",
+	newFolderName: "새 폴더",
+	newWorkbookTitle: "새 워크북의 제목",
+	newFolderTitle: "새 폴더의 이름",
+	renameWorkbookLabel: (title) => `"${title}" 워크북의 새 제목`,
+	renameFolderLabel: (name) => `"${name}" 폴더의 새 이름`,
+	searchLibrary: "워크북과 폴더 검색",
+	noSearchResults: "일치하는 워크북이나 폴더가 없습니다.",
 	folderNameProblems: {
 		empty: "이름을 입력하세요.",
 		too_long: `이름은 ${MAX_FOLDER_NAME_LENGTH}자까지 쓸 수 있습니다.`,
@@ -274,7 +294,6 @@ const ko: Messages = {
 		period: "이름은 마침표로 시작하거나 끝날 수 없습니다.",
 		reserved: "Windows에서 사용할 수 없는 이름입니다. 다른 이름을 쓰세요.",
 	},
-	renameFolder: "폴더 이름 바꾸기",
 	deleteFolder: "폴더 삭제",
 	folderOptions: (name) => `"${name}" 폴더 옵션`,
 	workbookOptions: (title) => `"${title}" 워크북 옵션`,
@@ -325,6 +344,12 @@ const ko: Messages = {
 	deleteRowBody: "셀과 본문이 삭제됩니다. 타임라인에서 복원할 수 있습니다.",
 	columnOptions: (name) => `"${name}" 열 옵션`,
 	renameColumn: "이름 바꾸기",
+	moveLeft: "왼쪽으로 이동",
+	moveRight: "오른쪽으로 이동",
+	moveUp: "위로 이동",
+	moveDown: "아래로 이동",
+	selectAll: "모든 셀 선택",
+	pasteCut: (count) => `붙여넣을 열이 부족하여 오른쪽 ${count}개 열은 제외했습니다.`,
 	changeType: "유형 바꾸기",
 	changeTypeTitle: (name, type) => `"${name}" 열을 ${type} 유형으로 바꿀까요?`,
 	changeTypeBody:
@@ -440,5 +465,8 @@ const isKorean = typeof navigator !== "undefined" && /^ko\b/i.test(navigator.lan
 export const LOCALE = isKorean ? "ko" : "en";
 
 export const m: Messages = isKorean ? ko : en;
+
+/** The name of the app. It is a name, so it is the same in every language. */
+export const APP_NAME = "duo-seen";
 
 export const MESSAGES = { en, ko } as const;

@@ -1,7 +1,15 @@
 import { WorkbookIdSchema } from "@duo-seen/core";
 import { expect, test } from "vitest";
 import type { WorkbookSummary } from "../../shared/api.ts";
-import { buildTree, moveTargets, type TreeNode } from "./build-tree.ts";
+import {
+	buildTree,
+	filterTree,
+	folderToMove,
+	freeFolderName,
+	moveTargets,
+	type TreeNode,
+	workbookToMove,
+} from "./build-tree.ts";
 
 function workbook(id: string, title: string, folder: string): WorkbookSummary {
 	return {
@@ -93,4 +101,87 @@ test("a folder cannot move into itself or below itself", () => {
 	expect(moveTargets(LIBRARY, "a/b").map((target) => target.path)).toEqual(["", "a", "ab", "z"]);
 	expect(moveTargets(LIBRARY, "a").map((target) => target.path)).toEqual(["", "ab", "z"]);
 	expect(moveTargets(LIBRARY, "A").map((target) => target.path)).toEqual(["", "ab", "z"]);
+});
+
+const DRAGGED = [workbook("one-aaaa", "One", "a/b"), workbook("top-aaaa", "Top", "")];
+
+test("a dropped workbook moves to another folder or to the root", () => {
+	expect(workbookToMove(DRAGGED, "one-aaaa", "z")?.title).toBe("One");
+	expect(workbookToMove(DRAGGED, "one-aaaa", "")?.title).toBe("One");
+	expect(workbookToMove(DRAGGED, "top-aaaa", "a/b")?.title).toBe("Top");
+});
+
+test("a drop on the folder that holds the workbook, or of an unknown id, moves nothing", () => {
+	expect(workbookToMove(DRAGGED, "one-aaaa", "a/b")).toBeNull();
+	expect(workbookToMove(DRAGGED, "top-aaaa", "")).toBeNull();
+	expect(workbookToMove(DRAGGED, "gone-aaaa", "z")).toBeNull();
+	expect(workbookToMove(DRAGGED, "", "z")).toBeNull();
+});
+
+test("a dropped folder moves into another folder or to the root", () => {
+	expect(folderToMove("b", "a")).toBe("b");
+	expect(folderToMove("a/b", "c")).toBe("a/b");
+	expect(folderToMove("a/b", "")).toBe("a/b");
+	expect(folderToMove("a/b/c", "a")).toBe("a/b/c");
+});
+
+test("a folder dropped where it is, on itself, or below itself moves nothing", () => {
+	expect(folderToMove("a/b", "a")).toBeNull();
+	expect(folderToMove("b", "")).toBeNull();
+	expect(folderToMove("a", "a")).toBeNull();
+	expect(folderToMove("a", "a/b")).toBeNull();
+	expect(folderToMove("a", "A/b")).toBeNull();
+	expect(folderToMove("", "a")).toBeNull();
+});
+
+const NAMED = buildTree({
+	folders: ["새 폴더", "새 폴더 2", "연구", "연구/새 폴더", "Notes", "Notes/New Folder"],
+	workbooks: [workbook("new-aaaa", "새 폴더 3", "")],
+});
+
+test("a new folder takes the first name that no folder beside it has", () => {
+	expect(freeFolderName(NAMED, "", "새 폴더")).toBe("새 폴더 3");
+	expect(freeFolderName(NAMED, "연구", "새 폴더")).toBe("새 폴더 2");
+	expect(freeFolderName(NAMED, "연구/새 폴더", "새 폴더")).toBe("새 폴더");
+	expect(freeFolderName(NAMED, "Notes", "New folder")).toBe("New folder 2");
+	expect(freeFolderName(NAMED, "notes", "new folder")).toBe("new folder 2");
+	expect(freeFolderName([], "", "New folder")).toBe("New folder");
+});
+
+const SEARCHED = buildTree({
+	folders: ["연구", "연구/배터리", "연구/빈 폴더", "Archive"],
+	workbooks: [
+		workbook("ev-aaaa", "전기차 배터리 조사", "연구/배터리"),
+		workbook("cell-aaaa", "Cell makers", "연구/배터리"),
+		workbook("old-aaaa", "Old notes", "Archive"),
+		workbook("top-aaaa", "Top notes", ""),
+	],
+});
+
+test("a search keeps the matching workbooks and the folders that hold them", () => {
+	expect(outline(filterTree(SEARCHED, "전기차"))).toEqual([
+		"/연구",
+		"  /배터리",
+		"    전기차 배터리 조사",
+	]);
+	expect(outline(filterTree(SEARCHED, "  NOTES "))).toEqual([
+		"/Archive",
+		"  Old notes",
+		"Top notes",
+	]);
+});
+
+test("a folder whose name matches keeps everything in it", () => {
+	expect(outline(filterTree(SEARCHED, "배터리"))).toEqual([
+		"/연구",
+		"  /배터리",
+		"    Cell makers",
+		"    전기차 배터리 조사",
+	]);
+	expect(outline(filterTree(SEARCHED, "빈"))).toEqual(["/연구", "  /빈 폴더"]);
+});
+
+test("an empty search keeps the tree, and a search without a match empties it", () => {
+	expect(filterTree(SEARCHED, " ")).toBe(SEARCHED);
+	expect(filterTree(SEARCHED, "없는 이름")).toEqual([]);
 });

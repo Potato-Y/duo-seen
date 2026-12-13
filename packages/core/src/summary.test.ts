@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { buildScenario, startLog, write } from "./fixtures/scenario.ts";
-import { EN_SUMMARY, slugify, summarizeChange, workbookIdFrom } from "./index.ts";
+import { EN_SUMMARY, slugify, summarizeChange } from "./index.ts";
 
 test("a summary names rows, columns, and select options as they were at the time", () => {
 	const { changes } = buildScenario();
@@ -33,9 +33,8 @@ test("a restore is summarized as one line", () => {
 	expect(summarizeChange({ ...change, restore: 1 }, EN_SUMMARY)).toEqual(["Restored revision 1"]);
 });
 
-test("a workbook id keeps letters of any script and is safe as a folder name", () => {
+test("a slug keeps letters of any script and is safe as a file name", () => {
 	expect(slugify("EV Battery / Market: 2026!")).toBe("ev-battery-market-2026");
-	expect(workbookIdFrom("전기차 배터리 조사", "3f9k")).toBe("전기차-배터리-조사-3f9k");
-	expect(workbookIdFrom("../../etc", "ab12")).toBe("etc-ab12");
-	expect(workbookIdFrom("???", "ab12")).toBe("workbook-ab12");
+	expect(slugify("전기차 배터리 조사")).toBe("전기차-배터리-조사");
+	expect(slugify("../../etc")).toBe("etc");
 });

@@ -124,5 +124,17 @@ export function buildScenario(): Log {
 	step([{ op: "body.set", sheetId: "s1", rowId: "r1", body: null }], USER);
 	step([{ op: "change.annotate", rev: 3, reason: "Updated after the Q3 call" }], USER);
 	step([{ op: "sheet.delete", sheetId: "s2" }]);
+	// Steps from here on were added with the move operations. The frozen log has them appended.
+	step([{ op: "sheet.add", name: "Archive", columns: [{ name: "Item", type: "text" }] }]);
+	step([{ op: "sheet.move", sheetId: "s3", after: null }], USER);
+	step([{ op: "column.move", sheetId: "s1", columnId: "c9", after: "c5" }]);
+	step([{ op: "column.move", sheetId: "s1", columnId: "c1", after: "c2" }], USER);
+	// Steps from here on were added with row moves.
+	step([
+		{ op: "row.add", sheetId: "s1", cells: { c1: "CATL" } },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "BYD" } },
+	]);
+	step([{ op: "row.move", sheetId: "s1", rowId: "r6", after: null }], USER);
+	step([{ op: "row.move", sheetId: "s1", rowId: "r1", after: "r5" }]);
 	return log;
 }

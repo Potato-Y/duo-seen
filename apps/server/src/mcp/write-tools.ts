@@ -59,6 +59,17 @@ const Action = z.discriminatedUnion("action", [
 			.describe("Old option name to new name. Cells keep the option."),
 	}),
 	z.object({ action: z.literal("delete_column"), sheet: z.string(), column: z.string() }),
+	z.object({
+		action: z.literal("move_sheet"),
+		sheet: z.string(),
+		after: z.string().nullable().describe("Sheet to follow. null: first."),
+	}),
+	z.object({
+		action: z.literal("move_column"),
+		sheet: z.string(),
+		column: z.string(),
+		after: z.string().nullable().describe("Column name to follow. null: first."),
+	}),
 ]);
 type Action = z.infer<typeof Action>;
 
@@ -138,6 +149,21 @@ function inputOf(state: Workbook, action: Action): OpInput {
 				columnId: columnOf(sheet, action.column).id,
 			};
 		}
+		case "move_sheet":
+			return {
+				op: "sheet.move",
+				sheetId: sheetOf(state, action.sheet).id,
+				after: action.after === null ? null : sheetOf(state, action.after).id,
+			};
+		case "move_column": {
+			const sheet = sheetOf(state, action.sheet);
+			return {
+				op: "column.move",
+				sheetId: sheet.id,
+				columnId: columnOf(sheet, action.column).id,
+				after: action.after === null ? null : columnOf(sheet, action.after).id,
+			};
+		}
 		default: {
 			const unknown: never = action;
 			return unknown;
@@ -149,20 +175,28 @@ function rowInputs(
 	sheet: Sheet,
 	rows: readonly {
 		id?: string | undefined;
-		cells: Record<string, z.infer<typeof CellValue>>;
+		cells?: Record<string, z.infer<typeof CellValue>> | undefined;
 		body?: Record<string, unknown> | undefined;
+		after?: string | null | undefined;
 	}[],
 ): OpInput[] {
 	return rows.flatMap((row): OpInput[] => {
-		const cells = cellsOf(sheet, row.cells);
+		const cells = cellsOf(sheet, row.cells ?? {});
+		// `after` names a row that exists before this call: the id of a row that the same call
+		// adds is not known yet.
+		const after =
+			row.after === undefined || row.after === null ? row.after : rowIdOf(sheet, row.after);
 		if (row.id === undefined) {
-			return [{ op: "row.add", sheetId: sheet.id, cells, ...given("body", row.body) }];
+			const add: OpInput = { op: "row.add", sheetId: sheet.id, cells, ...given("body", row.body) };
+			return [after === undefined ? add : { ...add, after }];
 		}
 		const rowId = rowIdOf(sheet, row.id);
-		const update: OpInput = { op: "row.update", sheetId: sheet.id, rowId, cells };
-		return row.body === undefined
-			? [update]
-			: [update, { op: "body.set", sheetId: sheet.id, rowId, body: row.body }];
+		const inputs: OpInput[] = [{ op: "row.update", sheetId: sheet.id, rowId, cells }];
+		if (row.body !== undefined) {
+			inputs.push({ op: "body.set", sheetId: sheet.id, rowId, body: row.body });
+		}
+		if (after !== undefined) inputs.push({ op: "row.move", sheetId: sheet.id, rowId, after });
+		return inputs;
 	});
 }
 
@@ -221,7 +255,7 @@ export function registerWriteTools(
 		"edit_workbook",
 		{
 			description:
-				"Change the structure of a workbook in one change: title, info, sheets, and columns. Each action has an `action` field. Returns the new rev and the ids that were created.",
+				"Change the structure of a workbook in one change: title, info, sheets, columns, and their order. Each action has an `action` field. Returns the new rev and the ids that were created.",
 			inputSchema: z.object({
 				workbook: z.string(),
 				actions: z.array(Action).min(1),
@@ -247,7 +281,7 @@ export function registerWriteTools(
 		"write_rows",
 		{
 			description:
-				"Add or update rows of one sheet in one change. An entry with `id` updates that row; without `id` it adds a row at the end. Cells are keyed by column name; null clears a cell. Returns the new rev and the ids of added rows.",
+				"Add, update, or move rows of one sheet in one change. An entry with `id` updates that row; without `id` it adds a row at the end. Cells are keyed by column name; null clears a cell. `after` puts the row after that row id, or first when null. Returns the new rev and the ids of added rows.",
 			inputSchema: z.object({
 				workbook: z.string(),
 				sheet: z.string().describe("Sheet name or id."),
@@ -255,8 +289,9 @@ export function registerWriteTools(
 					.array(
 						z.object({
 							id: z.string().optional(),
-							cells: z.record(z.string(), CellValue),
+							cells: z.record(z.string(), CellValue).optional(),
 							body: Body.optional(),
+							after: z.string().nullable().optional().describe("Row id to follow. null: first."),
 						}),
 					)
 					.min(1),
