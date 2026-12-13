@@ -59,5 +59,5 @@ Biome enforces formatting, import order, and the import boundaries in `project-s
 ## Dependencies
 
 - Add a runtime dependency only when it replaces more code than it brings risk. A few lines of our own are better than a package.
-- Runtime dependencies must be pure JavaScript. A native module breaks `npx` on machines without a compiler (ADR 0012).
+- Runtime dependencies must be pure JavaScript. A native module breaks the build on machines without a compiler (ADR 0016).
 - Pin a package that is below 1.0 or in beta to an exact version.

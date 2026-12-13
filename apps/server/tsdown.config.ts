@@ -1,6 +1,6 @@
 import { defineConfig } from "tsdown";
 
-// One ESM file with every dependency inside, so `npx duo-seen` installs nothing else (ADR 0012).
+// One ESM file with every dependency inside, so the server runs from `dist` alone (ADR 0016).
 export default defineConfig({
 	entry: { cli: "src/cli.ts" },
 	format: "esm",
