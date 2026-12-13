@@ -265,7 +265,12 @@ try {
 	);
 	await page.click('aside button[aria-label="타임라인으로 돌아가기"]');
 
-	// Restore the revision that the first agent write produced.
+	// Restore the revision that the first agent write produced. The timeline loads again after
+	// the row detail closes, so wait for the entry.
+	check(
+		"the timeline is back after the row detail closes",
+		await has("aside ol > li", "1차 조사 결과 입력"),
+	);
 	const target = await page.evaluateHandle(() =>
 		[...document.querySelectorAll("aside ol > li")].find((li) =>
 			li.textContent.includes("1차 조사 결과 입력"),
