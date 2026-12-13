@@ -159,6 +159,23 @@ try {
 	);
 	check("the list shows the workbook", await has("main a", "전기차 배터리 시장 조사"));
 
+	// The create button works without a title. It used to be disabled and silent.
+	await page.click("main form button[type=submit]");
+	check(
+		"creating a workbook without a title opens it with a default title",
+		(await page
+			.waitForFunction(() => location.pathname.startsWith("/w/"), { timeout: 6000 })
+			.then(
+				() => true,
+				() => false,
+			)) && (await has("header", "제목 없는 워크북")),
+	);
+	await page.goto(`${base}/`);
+	check(
+		"the list shows both workbooks",
+		(await has("main a", "제목 없는 워크북")) && (await has("main a", "전기차 배터리 시장 조사")),
+	);
+
 	await page.click(`a[href="/w/${encodeURIComponent(id)}"]`);
 	check(
 		"the grid shows the rows",

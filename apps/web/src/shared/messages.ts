@@ -41,7 +41,8 @@ const en = {
 	loading: "Loading…",
 
 	workbooks: "Workbooks",
-	newWorkbookPlaceholder: "New workbook title",
+	newWorkbookPlaceholder: "New workbook title (optional)",
+	untitledWorkbook: "Untitled workbook",
 	newWorkbook: "New workbook",
 	noWorkbooks: "No workbooks yet. Create one to start.",
 	sheetsAndRows: (sheets: number, rows: number) =>
@@ -161,7 +162,8 @@ const ko: Messages = {
 	loading: "불러오는 중…",
 
 	workbooks: "워크북",
-	newWorkbookPlaceholder: "새 워크북 제목",
+	newWorkbookPlaceholder: "새 워크북 제목 (선택)",
+	untitledWorkbook: "제목 없는 워크북",
 	newWorkbook: "새 워크북",
 	noWorkbooks: "아직 워크북이 없습니다. 새로 만들어 시작하세요.",
 	sheetsAndRows: (sheets, rows) => `시트 ${sheets}개, 행 ${rows}개`,

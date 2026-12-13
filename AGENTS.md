@@ -72,4 +72,4 @@ Repository root에서 실행합니다.
 
 1. `npm run check`와 `npm test`가 통과해야 합니다.
 2. 변경한 동작을 실제로 실행하여 확인해야 합니다. 서버를 변경했다면 실행 중인 서버에 route나 MCP tool을 호출하고, 웹을 변경했다면 `npm run build`와 `npm run e2e`를 실행합니다.
-3. Commit message는 Conventional Commits 형식(`type(scope): description`)으로 작성하며, description과 body는 한국어로 작성합니다. AI co-author나 model 정보는 포함하지 않습니다.
+3. Commit message는 Conventional Commits 형식(`type(scope): description`)으로 작성하며, description과 body는 한국어로 작성하되, 각 줄은 `~함`, `~추가`, `~변경`과 같은 명사형으로 끝냅니다. AI co-author나 model 정보는 포함하지 않습니다.
