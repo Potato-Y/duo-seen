@@ -17,8 +17,8 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_workbooks` | | One line per workbook: id, title, `rev`, last update, sheets with row counts. |
-| `get_workbook` | `workbook`, `max_info_chars?` | Title, `rev`, the info text, and per sheet its id, name, row count, and columns with types and options. `max_info_chars` defaults to 4000. Pass 0 for no limit. |
+| `list_workbooks` | | One line per workbook, newest first: id, title, `rev`, last update, sheets with row counts. It stops at the same token limit as `read_rows` and counts the rest. |
+| `get_workbook` | `workbook`, `max_info_chars?` | Title, `rev`, the info text, and per sheet its id, name, row count, and columns with types and options. `max_info_chars` defaults to 4000. Pass 0 for no limit. A column lists at most 30 options and counts the rest. |
 | `read_rows` | `workbook`, `sheet`, `columns?`, `filter?`, `search?`, `row_ids?`, `offset?`, `limit?`, `max_cell_chars?` | CSV with a header, then a status line. |
 | `read_body` | `workbook`, `sheet`, `row_id` | The body of one row as JSON, or a line that says the row has none. |
 | `get_changes` | `workbook`, `since_rev?`, `limit?` | One line per change, oldest first: `rev`, time, actor, description, summary. With `since_rev`, the changes after it. Without it, the latest `limit` changes. `limit` defaults to 50. |
@@ -54,8 +54,10 @@ The status line reads `rows 1-50 of 213 matched (sheet has 480) | rev 57`. When 
 | `rename_sheet` | `sheet`, `name` |
 | `delete_sheet` | `sheet` |
 | `add_column` | `sheet`, `name`, `type`, `options?`, `after?` |
-| `update_column` | `sheet`, `column`, `name?`, `type?`, `options?` |
+| `update_column` | `sheet`, `column`, `name?`, `type?`, `options?`, `rename_options?` |
 | `delete_column` | `sheet`, `column` |
+
+`options` is the full list of option names. An option that is left out is removed and cleared from its cells. `rename_options` maps an old option name to a new one. A renamed option keeps its id, so its cells keep their value.
 
 Every action resolves a sheet or column name against the workbook as it was before the call. An action cannot refer to a sheet or a column that an earlier action of the same call adds. `add_sheet` takes `columns` for that reason.
 

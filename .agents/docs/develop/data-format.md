@@ -6,11 +6,13 @@ This is the reference for the files in a data directory. The format is a public 
 
 ```
 <data-dir>/
-	server.lock                 the running server: { "pid", "port", "startedAt" }
+	server.lock                 the running server: { "pid", "host", "port", "startedAt" }
 	token                       the access token, mode 0600, created on first start
 	workbooks/<workbook-id>/    one folder per workbook
 	trash/<workbook-id>-<ts>/   a deleted workbook folder, moved here unchanged
 ```
+
+The server refreshes the modification time of `server.lock` every 5 seconds. A second server on the same host refuses to start while the first process is alive. A server on another host or in another container refuses to start while the lock was refreshed in the last 15 seconds.
 
 A workbook id is the folder name. It matches `^[\p{L}\p{N}][\p{L}\p{N}-]{0,63}$` in Unicode NFC. The server builds it from the title and four random characters. Copying a folder under a new name duplicates the workbook.
 
@@ -46,7 +48,7 @@ The server regenerates the generated files after every change and deletes genera
 | `multi_select` | array of option ids | the option names joined with `, ` |
 | `url` | string with an `http`, `https`, or `mailto` scheme | the string |
 
-An empty cell has no key in `cells` and is an empty field in CSV. An option name cannot contain a comma.
+An empty cell has no key in `cells` and is an empty field in CSV. A checkbox is the exception: an empty one is `false`, the same as an unchecked one. An option name cannot contain a comma.
 
 The snapshot CSV holds exact text. The CSV that a person downloads from the export route also puts `'` before a text field that starts with `=`, `+`, `-`, or `@`, so a spreadsheet program does not run it as a formula.
 
