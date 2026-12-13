@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -42,6 +42,9 @@ export function logFile(dir: string): string {
 type Kind = "workbook" | "folder" | "other";
 
 function kindOf(dir: string): Kind {
+	// A symbolic link is not a folder even when it points at a directory: a path through it
+	// would leave the data directory. `lstat` does not follow the link.
+	if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() !== true) return "other";
 	if (existsSync(logFile(dir))) return "workbook";
 	return existsSync(join(dir, "workbook.json")) ? "other" : "folder";
 }
@@ -139,10 +142,13 @@ export async function makeFolder(dataDir: string, folder: FolderPath): Promise<b
 function assertFolder(dataDir: string, folder: FolderPath): void {
 	if (folder === ROOT_FOLDER)
 		throw new DomainError("invalid_input", "The root folder cannot change.");
-	const dir = folderDir(dataDir, folder);
-	if (!existsSync(dir) || kindOf(dir) !== "folder") {
-		throw notFound(`Unknown folder ${label(folder)}.`);
-	}
+	// Every directory on the path must be a real folder, not only the last one.
+	const names = folderNames(folder);
+	const real = names.every((_, index) => {
+		const path = FolderPathSchema.parse(names.slice(0, index + 1).join("/"));
+		return kindOf(folderDir(dataDir, path)) === "folder";
+	});
+	if (!real) throw notFound(`Unknown folder ${label(folder)}.`);
 }
 
 /** Renames or moves a folder with everything inside it. Missing parents of `to` are created. */

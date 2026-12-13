@@ -8,6 +8,7 @@ import {
 	readFile,
 	rename,
 	rm,
+	symlink,
 	utimes,
 	writeFile,
 } from "node:fs/promises";
@@ -937,6 +938,44 @@ describe("folders", () => {
 		await writeFile(disk("notes", "todo.txt"), "x");
 		expect((await api(server, "/api/folders/delete", { path: "notes" })).status).toBe(409);
 		expect(existsSync(disk("notes", "todo.txt"))).toBe(true);
+	});
+
+	it("do not follow a symbolic link under workbooks/ to a place outside the data directory", async () => {
+		const outside = await mkdtemp(join(tmpdir(), "duo-seen-outside-"));
+		try {
+			await mkdir(join(outside, "x"));
+			const server = await start();
+			await createWorkbook(server);
+			await symlink(outside, disk("link"));
+
+			expect((await api(server, "/api/folders", { path: "link/sub" })).status).toBe(409);
+			expect((await api(server, "/api/workbooks", { title: "Leak", folder: "link" })).status).toBe(
+				409,
+			);
+			expect((await api(server, "/api/folders/delete", { path: "link/x" })).status).toBe(404);
+			expect((await api(server, "/api/folders/move", { from: "link/x", to: "y" })).status).toBe(
+				404,
+			);
+			expect((await readdir(outside)).sort()).toEqual(["x"]);
+			const library = (await (await api(server, "/api/workbooks")).json()) as { folders: string[] };
+			expect(library.folders).toEqual([]);
+		} finally {
+			await rm(outside, { recursive: true, force: true });
+		}
+	});
+
+	it("refuse a folder move that would nest its subfolders more than eight levels deep", async () => {
+		const server = await start();
+		expect((await api(server, "/api/folders", { path: "deep/1/2/3/4" })).status).toBe(201);
+		expect((await api(server, "/api/folders", { path: "target/1/2/3" })).status).toBe(201);
+		const moved = await api(server, "/api/folders/move", { from: "deep", to: "target/1/2/3/deep" });
+		expect(moved.status).toBe(400);
+		expect(existsSync(disk("deep", "1", "2", "3", "4"))).toBe(true);
+		// One level less fits.
+		expect(
+			(await api(server, "/api/folders/move", { from: "deep", to: "target/1/2/deep" })).status,
+		).toBe(200);
+		expect(existsSync(disk("target", "1", "2", "deep", "1", "2", "3", "4"))).toBe(true);
 	});
 
 	it("refuse a path that leaves workbooks/ and create nothing outside it", async () => {
