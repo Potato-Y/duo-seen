@@ -671,6 +671,41 @@ describe("MCP tools", () => {
 		await client.close();
 	});
 
+	it("move rows and add a row at a position with write_rows", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const write = (rows: unknown[]) =>
+			tool(client, "write_rows", {
+				workbook: id,
+				sheet: "Sheet 1",
+				rows,
+				reason: "Order the rows",
+			});
+		const names = async () =>
+			(await tool(client, "read_rows", { workbook: id, sheet: "Sheet 1" })).text
+				.split("\r\n")
+				.slice(1, -1)
+				.map((line) => line.split(",")[2]);
+		await write([{ cells: { Name: "a" } }, { cells: { Name: "b" } }, { cells: { Name: "c" } }]);
+
+		// A move alone, a move with an update, and a new row at a position.
+		expect((await write([{ id: "r3", after: null }])).isError).toBe(false);
+		expect(await names()).toEqual(["c", "a", "b"]);
+		await write([
+			{ id: "r1", cells: { Name: "a2" }, after: "r2" },
+			{ cells: { Name: "d" }, after: "r3" },
+		]);
+		expect(await names()).toEqual(["c", "d", "b", "a2"]);
+
+		const csv = await readFile(join(dataDir, "workbooks", id, "sheets", "s1-sheet-1.csv"), "utf8");
+		expect(csv).toBe(`${BOM}_id,Name\r\nr3,c\r\nr4,d\r\nr2,b\r\nr1,a2\r\n`);
+		const changes = await tool(client, "get_changes", { workbook: id, since_rev: 2 });
+		expect(changes.text).toContain('Sheet 1: moved row "c"');
+		expect((await write([{ id: "r1", after: "r9" }])).isError).toBe(true);
+		await client.close();
+	});
+
 	it("rename a select option without clearing the cells that hold it", async () => {
 		const server = await start();
 		const id = await createWorkbook(server);

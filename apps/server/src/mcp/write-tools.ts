@@ -175,20 +175,28 @@ function rowInputs(
 	sheet: Sheet,
 	rows: readonly {
 		id?: string | undefined;
-		cells: Record<string, z.infer<typeof CellValue>>;
+		cells?: Record<string, z.infer<typeof CellValue>> | undefined;
 		body?: Record<string, unknown> | undefined;
+		after?: string | null | undefined;
 	}[],
 ): OpInput[] {
 	return rows.flatMap((row): OpInput[] => {
-		const cells = cellsOf(sheet, row.cells);
+		const cells = cellsOf(sheet, row.cells ?? {});
+		// `after` names a row that exists before this call: the id of a row that the same call
+		// adds is not known yet.
+		const after =
+			row.after === undefined || row.after === null ? row.after : rowIdOf(sheet, row.after);
 		if (row.id === undefined) {
-			return [{ op: "row.add", sheetId: sheet.id, cells, ...given("body", row.body) }];
+			const add: OpInput = { op: "row.add", sheetId: sheet.id, cells, ...given("body", row.body) };
+			return [after === undefined ? add : { ...add, after }];
 		}
 		const rowId = rowIdOf(sheet, row.id);
-		const update: OpInput = { op: "row.update", sheetId: sheet.id, rowId, cells };
-		return row.body === undefined
-			? [update]
-			: [update, { op: "body.set", sheetId: sheet.id, rowId, body: row.body }];
+		const inputs: OpInput[] = [{ op: "row.update", sheetId: sheet.id, rowId, cells }];
+		if (row.body !== undefined) {
+			inputs.push({ op: "body.set", sheetId: sheet.id, rowId, body: row.body });
+		}
+		if (after !== undefined) inputs.push({ op: "row.move", sheetId: sheet.id, rowId, after });
+		return inputs;
 	});
 }
 
@@ -273,7 +281,7 @@ export function registerWriteTools(
 		"write_rows",
 		{
 			description:
-				"Add or update rows of one sheet in one change. An entry with `id` updates that row; without `id` it adds a row at the end. Cells are keyed by column name; null clears a cell. Returns the new rev and the ids of added rows.",
+				"Add, update, or move rows of one sheet in one change. An entry with `id` updates that row; without `id` it adds a row at the end. Cells are keyed by column name; null clears a cell. `after` puts the row after that row id, or first when null. Returns the new rev and the ids of added rows.",
 			inputSchema: z.object({
 				workbook: z.string(),
 				sheet: z.string().describe("Sheet name or id."),
@@ -281,8 +289,9 @@ export function registerWriteTools(
 					.array(
 						z.object({
 							id: z.string().optional(),
-							cells: z.record(z.string(), CellValue),
+							cells: z.record(z.string(), CellValue).optional(),
 							body: Body.optional(),
+							after: z.string().nullable().optional().describe("Row id to follow. null: first."),
 						}),
 					)
 					.min(1),

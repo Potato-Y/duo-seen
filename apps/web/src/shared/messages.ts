@@ -26,6 +26,10 @@ export const KO_SUMMARY: SummaryMessages = {
 			? `${sheet}: "${rows[0]}" 행을 추가했습니다`
 			: `${sheet}: 행 ${rows.length}개를 추가했습니다`,
 	rowUpdated: (sheet, row, fields) => `${sheet}: "${row}" 행을 수정했습니다 (${fields})`,
+	rowsMoved: (sheet, rows) =>
+		rows.length === 1
+			? `${sheet}: "${rows[0]}" 행의 순서를 바꿨습니다`
+			: `${sheet}: 행 ${rows.length}개의 순서를 바꿨습니다`,
 	rowsDeleted: (sheet, rows) =>
 		rows.length === 1
 			? `${sheet}: "${rows[0]}" 행을 삭제했습니다`
