@@ -37,6 +37,8 @@ This is the reference for the routes that the web client uses. The server serves
 | `POST /api/workbooks/:id/restore` | `{ rev }` | `{ change }`: the `Change` that restored revision `rev`. 409 when nothing differs. |
 | `GET /api/workbooks/:id/events?since=<rev>` | | A Server-Sent Events stream. |
 | `GET /api/workbooks/:id/export.xlsx` | | The workbook as XLSX, one worksheet per sheet. No bodies. |
+| `GET /api/workbooks/:id/export.html?lang=<en\|ko>` | | The workbook as one HTML file, with the row bodies. |
+| `GET /api/workbooks/:id/export-html.zip?lang=<en\|ko>` | | The workbook as a zip of small HTML pages, with the row bodies. ADR 0014 gives the layout. |
 | `GET /api/workbooks/:id/sheets/:sheetId/export.csv` | | One sheet as CSV, without the `_id` column. No bodies. |
 | `GET /api/session` | | `{ actor, role, version }` for the caller. |
 

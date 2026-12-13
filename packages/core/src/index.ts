@@ -71,6 +71,7 @@ export {
 } from "./ops.ts";
 export { prepare, prepareCreate, prepareRestore } from "./prepare.ts";
 export { EN_SUMMARY, type SummaryMessages, summarizeChange } from "./summary.ts";
+export { estimateTokens } from "./tokens.ts";
 
 /** The value of `format` in `workbook.json`. It increases only when a reader of the generated files must change. */
 export const FORMAT_VERSION = 1;
