@@ -20,6 +20,7 @@ Run these from the repository root.
 | `npm start` | Runs the built server. |
 | `npm test` | Runs every test. |
 | `npm run e2e` | Runs `e2e/run.mjs`: the built app in Firefox, with an agent writing over MCP. Run `npm run build` first. |
+| `npm run e2e:drag` | Runs `e2e/drag.mjs`: the built app in Chrome, with the real mouse and keyboard. Run `npm run build` first. |
 | `npm run check` | Runs Biome and the TypeScript compiler on every package. |
 | `npm run fix` | Applies Biome's safe fixes and formatting. |
 
@@ -34,11 +35,13 @@ Run these from the repository root.
 
 ## The browser check
 
-`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the row page, the body editor and its raw mode, the folder tree, the export links and the HTML export, the layout at two widths, and that the browser reports no error.
+`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the row page, the body editor and its raw mode, the folder tree, the export links and the HTML export, the order of columns, sheets, and rows, the selection of cells and rows, copy and paste, the layout at two widths, and that the browser reports no error.
 
 - It needs Firefox. Set `DUO_SEEN_E2E_BROWSER` to the binary when it is not at `/usr/bin/firefox`.
 - It tests `apps/server/dist`, not the source. Build first.
 - CI does not run it yet.
+- Headless Firefox never fires `drop` for a mouse drag. `e2e/run.mjs` sends the drag events of a workbook, a column header, and a sheet tab from a script, which cannot show that a press starts a drag. After a change to one of those drags, run `npm run e2e:drag` as well: it drags with the real mouse in headless Chrome. It needs Chrome. Set `DUO_SEEN_E2E_CHROME` to the binary when it is not at `/opt/google/chrome/chrome`.
+- The grid follows the pointer itself to select cells and rows and to move rows, with no drag events. Both scripts use the real mouse for those.
 
 ## Commits
 

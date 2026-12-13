@@ -15,7 +15,8 @@ Dockerfile
 packages/core/            @duo-seen/core
 apps/server/              duo-seen (published)
 apps/web/                 @duo-seen/web
-e2e/run.mjs               the browser check of the built app
+e2e/run.mjs               the browser check of the built app, in Firefox
+e2e/drag.mjs              the real mouse and keyboard check, in Chrome
 ```
 
 ## `packages/core/src`
@@ -66,10 +67,10 @@ Folders follow features.
 | `app/` | The entry point, the router, the page shells. `workbook-shell.tsx` holds the left sidebar and stays mounted while the workbook changes. |
 | `features/library/` | The tree of folders and workbooks: the home page and the left sidebar of the workbook page. Create, move, rename, and delete. |
 | `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. |
-| `features/grid/` | The table, one renderer and one editor per column type, the column menu. |
+| `features/grid/` | The table, one renderer and one editor per column type, the column menu. `selection.ts` holds the selection and the inputs of a paste and of a row move. `clipboard.ts` reads and writes the tab separated text of the clipboard. |
 | `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |
 | `features/timeline/` | The timeline panel, description editing, restore. |
-| `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. |
+| `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. `move.ts` holds the one rule of a drop: the dragged item takes the place of its target. |
 
 - A feature imports from `shared/` and from `@duo-seen/core`. A feature imports another feature only through that feature's `index.ts`.
 - `shared/` imports no feature.
