@@ -2,6 +2,8 @@ import {
 	type BodyComponentName,
 	type ColumnType,
 	EN_SUMMARY,
+	FORBIDDEN_FOLDER_CHARACTERS,
+	MAX_FOLDER_NAME_LENGTH,
 	type SummaryMessages,
 } from "@duo-seen/core";
 
@@ -60,6 +62,13 @@ const en = {
 	newWorkbookHere: "New workbook here",
 	newFolderInside: "New folder inside",
 	folderName: "Folder name",
+	folderNameProblems: {
+		empty: "Enter a name.",
+		too_long: `Use at most ${MAX_FOLDER_NAME_LENGTH} characters.`,
+		character: `A name cannot contain ${FORBIDDEN_FOLDER_CHARACTERS}`,
+		period: "A name cannot start or end with a period.",
+		reserved: "This name is reserved by Windows. Choose another.",
+	},
 	renameFolder: "Rename folder",
 	deleteFolder: "Delete folder",
 	folderOptions: (name: string) => `Options for the folder "${name}"`,
@@ -248,6 +257,13 @@ const ko: Messages = {
 	newWorkbookHere: "이 폴더에 새 워크북",
 	newFolderInside: "이 폴더 안에 새 폴더",
 	folderName: "폴더 이름",
+	folderNameProblems: {
+		empty: "이름을 입력하세요.",
+		too_long: `이름은 ${MAX_FOLDER_NAME_LENGTH}자까지 쓸 수 있습니다.`,
+		character: `이름에는 ${FORBIDDEN_FOLDER_CHARACTERS} 문자를 쓸 수 없습니다.`,
+		period: "이름은 마침표로 시작하거나 끝날 수 없습니다.",
+		reserved: "Windows에서 사용할 수 없는 이름입니다. 다른 이름을 쓰세요.",
+	},
 	renameFolder: "폴더 이름 바꾸기",
 	deleteFolder: "폴더 삭제",
 	folderOptions: (name) => `"${name}" 폴더 옵션`,

@@ -11,23 +11,32 @@ const FORBIDDEN_CHARACTERS = '/\\:*?"<>|';
 /** Device names that Windows does not accept as a file name. */
 const RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
+export type FolderNameProblem = "empty" | "too_long" | "character" | "period" | "reserved";
+
+/** The characters that a folder name cannot contain, for a message to a person. */
+export const FORBIDDEN_FOLDER_CHARACTERS = FORBIDDEN_CHARACTERS.split("").join(" ");
+
 /** Why a name cannot be a folder name, or `null` when it can. The name is already trimmed. */
-export function folderNameProblem(name: string): string | null {
-	if (name === "") return "A folder name cannot be empty.";
-	if (name.length > MAX_FOLDER_NAME_LENGTH) {
-		return `A folder name can have at most ${MAX_FOLDER_NAME_LENGTH} characters.`;
-	}
+export function folderNameProblem(name: string): FolderNameProblem | null {
+	if (name === "") return "empty";
+	if (name.length > MAX_FOLDER_NAME_LENGTH) return "too_long";
 	for (const character of name) {
-		if (FORBIDDEN_CHARACTERS.includes(character) || character.charCodeAt(0) < 32) {
-			return `A folder name cannot contain ${FORBIDDEN_CHARACTERS.split("").join(" ")} or control characters.`;
-		}
+		if (FORBIDDEN_CHARACTERS.includes(character) || character.charCodeAt(0) < 32)
+			return "character";
 	}
-	if (name.startsWith(".") || name.endsWith(".")) {
-		return "A folder name cannot start or end with a period.";
-	}
-	if (RESERVED_NAMES.test(name)) return `"${name}" is a reserved name on Windows.`;
+	if (name.startsWith(".") || name.endsWith(".")) return "period";
+	if (RESERVED_NAMES.test(name)) return "reserved";
 	return null;
 }
+
+/** The English wording of a problem, for API and MCP errors. The web client has its own words. */
+const PROBLEM_TEXT: Record<FolderNameProblem, string> = {
+	empty: "A folder name cannot be empty.",
+	too_long: `A folder name can have at most ${MAX_FOLDER_NAME_LENGTH} characters.`,
+	character: `A folder name cannot contain ${FORBIDDEN_FOLDER_CHARACTERS} or control characters.`,
+	period: "A folder name cannot start or end with a period.",
+	reserved: "A folder name cannot be a device name of Windows, such as CON or NUL.",
+};
 
 /**
  * A validated folder path: Unicode NFC, each name trimmed and safe as a directory name. It is
@@ -51,7 +60,7 @@ export const FolderPathSchema = z
 		for (const name of names) {
 			const problem = folderNameProblem(name);
 			if (problem !== null) {
-				context.addIssue({ code: "custom", message: problem });
+				context.addIssue({ code: "custom", message: PROBLEM_TEXT[problem] });
 				return z.NEVER;
 			}
 		}

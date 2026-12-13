@@ -295,7 +295,10 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 				title={renaming === null ? m.newFolder : m.renameFolder}
 				label={m.folderName}
 				initial={renaming === null ? "" : folderName(renaming)}
-				problem={folderNameProblem}
+				problem={(name) => {
+					const problem = folderNameProblem(name);
+					return problem === null ? null : m.folderNameProblems[problem];
+				}}
 				onSubmit={(name) => {
 					if (dialog?.kind === "new-folder") {
 						const { parent } = dialog;

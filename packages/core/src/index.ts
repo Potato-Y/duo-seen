@@ -12,6 +12,8 @@ export { formatCell, isSafeUrl, type ParsedCell, parseCell } from "./column-type
 export { type SheetCsvOptions, sheetToCsv, sheetToRecords, toCsv } from "./csv.ts";
 export { DomainError, type ErrorCode, invalid, notFound } from "./errors.ts";
 export {
+	FORBIDDEN_FOLDER_CHARACTERS,
+	type FolderNameProblem,
 	type FolderPath,
 	FolderPathSchema,
 	folderName,

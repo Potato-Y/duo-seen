@@ -4,6 +4,7 @@ import {
 	COMPONENT_NAMES,
 	emptyBody,
 	insertBlock,
+	isBodyShape,
 	moveBlock,
 	removeBlock,
 	setProps,
@@ -81,4 +82,22 @@ test("a block added after a root that is not a container wraps the root", () => 
 	expect(added.body.root).not.toBe("only");
 	expect(children(added.body, added.body.root)).toEqual(["only", added.key]);
 	expect(() => validateBody(added.body)).not.toThrow();
+});
+
+test("the editor takes only a body whose elements form one tree", () => {
+	const text = { type: "Text", props: { text: "x" } };
+	const stack = (children: string[]) => ({ type: "Stack", props: {}, children });
+	expect(isBodyShape({ root: "a", elements: { a: stack(["b"]), b: text } })).toBe(true);
+	// A cycle, a shared child, a missing child, a missing root, and an element that is not reached.
+	expect(isBodyShape({ root: "a", elements: { a: stack(["b"]), b: stack(["a"]) } })).toBe(false);
+	expect(
+		isBodyShape({
+			root: "a",
+			elements: { a: stack(["b", "c"]), b: stack(["d"]), c: stack(["d"]), d: text },
+		}),
+	).toBe(false);
+	expect(isBodyShape({ root: "a", elements: { a: stack(["nope"]) } })).toBe(false);
+	expect(isBodyShape({ root: "nope", elements: { a: text } })).toBe(false);
+	expect(isBodyShape({ root: "a", elements: { a: text, orphan: text } })).toBe(false);
+	expect(isBodyShape("not a body")).toBe(false);
 });

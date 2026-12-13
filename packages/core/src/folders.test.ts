@@ -24,9 +24,12 @@ test("a path that could leave the data directory is rejected", () => {
 });
 
 test("a name with a control character or a reserved character is rejected", () => {
-	expect(folderNameProblem(`tab${String.fromCharCode(9)}name`)).not.toBeNull();
-	expect(folderNameProblem("what?")).not.toBeNull();
-	expect(folderNameProblem("x".repeat(61))).not.toBeNull();
+	expect(folderNameProblem(`tab${String.fromCharCode(9)}name`)).toBe("character");
+	expect(folderNameProblem("what?")).toBe("character");
+	expect(folderNameProblem("x".repeat(61))).toBe("too_long");
+	expect(folderNameProblem(".hidden")).toBe("period");
+	expect(folderNameProblem("NUL")).toBe("reserved");
+	expect(folderNameProblem("")).toBe("empty");
 	expect(folderNameProblem("2026 조사 (1차)")).toBeNull();
 });
 

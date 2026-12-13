@@ -45,8 +45,23 @@ export function isContainer(type: string): boolean {
 /** Whether a parsed JSON value has the shape of a body with its root, valid or not. */
 export function isBodyShape(value: unknown): value is Body {
 	const body = BodySchema.safeParse(value);
-	// The editor also needs the root block to exist.
-	return body.success && Object.hasOwn(body.data.elements, body.data.root);
+	return body.success && isTree(body.data);
+}
+
+/**
+ * Whether every element is reached from the root exactly once. The editor shows and edits a
+ * tree: a cycle or a shared child would make "remove this block" remove its own parent.
+ */
+function isTree(body: Body): boolean {
+	const seen = new Set<string>();
+	const pending = [body.root];
+	for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
+		const element = body.elements[key];
+		if (element === undefined || seen.has(key)) return false;
+		seen.add(key);
+		pending.push(...(element.children ?? []));
+	}
+	return seen.size === Object.keys(body.elements).length;
 }
 
 export function emptyBody(): Body {
