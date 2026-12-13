@@ -18,6 +18,7 @@ import { IconButton } from "../../shared/ui/icon-button.tsx";
 export function WorkbookListPage() {
 	const [workbooks, setWorkbooks] = useState<readonly WorkbookSummary[] | null>(null);
 	const [title, setTitle] = useState("");
+	const [creating, setCreating] = useState(false);
 	const [deleting, setDeleting] = useState<WorkbookSummary | null>(null);
 
 	const reload = useCallback(async () => {
@@ -40,13 +41,15 @@ export function WorkbookListPage() {
 				className="mt-5 flex gap-2"
 				onSubmit={async (event) => {
 					event.preventDefault();
-					const trimmed = title.trim();
-					if (trimmed === "") return;
+					if (creating) return;
+					setCreating(true);
 					try {
-						const workbook = await createWorkbook(trimmed);
+						// Without a title the workbook still opens. Its title is editable on its page.
+						const workbook = await createWorkbook(title.trim() || m.untitledWorkbook);
 						navigate(workbookPath(workbook.id));
 					} catch (error) {
 						showToast(errorMessage(error));
+						setCreating(false);
 					}
 				}}
 			>
@@ -57,11 +60,7 @@ export function WorkbookListPage() {
 					value={title}
 					onChange={(event) => setTitle(event.target.value)}
 				/>
-				<button
-					type="submit"
-					className={`${BUTTON_PRIMARY} shrink-0`}
-					disabled={title.trim() === ""}
-				>
+				<button type="submit" className={`${BUTTON_PRIMARY} shrink-0`} disabled={creating}>
 					<Plus size={14} />
 					{m.create}
 				</button>
