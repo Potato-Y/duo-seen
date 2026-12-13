@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
 	appendFile,
+	cp,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -959,6 +960,48 @@ describe("folders", () => {
 			expect((await readdir(outside)).sort()).toEqual(["x"]);
 			const library = (await (await api(server, "/api/workbooks")).json()) as { folders: string[] };
 			expect(library.folders).toEqual([]);
+		} finally {
+			await rm(outside, { recursive: true, force: true });
+		}
+	});
+
+	it("keep writing to the directory in use when a copy of the workbook appears elsewhere", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		await addRow(server, id, "before the copy");
+		// A person makes a backup copy inside the tree. It sorts before the original.
+		await mkdir(disk("0-backup"));
+		await cp(disk(id), disk("0-backup", id), { recursive: true });
+
+		const listed = (await (await api(server, "/api/workbooks")).json()) as {
+			workbooks: { id: string; folder: string }[];
+		};
+		expect(listed.workbooks.filter((workbook) => workbook.id === id)).toEqual([
+			expect.objectContaining({ folder: "" }),
+		]);
+		await addRow(server, id, "after the copy");
+		const lines = async (...path: string[]) =>
+			(await readFile(disk(...path, "changes.jsonl"), "utf8")).trim().split("\n").length;
+		expect(await lines(id)).toBe(3);
+		expect(await lines("0-backup", id)).toBe(2);
+	});
+
+	it("do not treat a directory as a workbook when its change log is a link", async () => {
+		const outside = await mkdtemp(join(tmpdir(), "duo-seen-outside-"));
+		try {
+			const target = join(outside, "log.jsonl");
+			await writeFile(target, "not a change log");
+			const server = await start();
+			await createWorkbook(server);
+			await mkdir(disk("planted-ab12"));
+			await symlink(target, disk("planted-ab12", "changes.jsonl"));
+
+			const listed = (await (await api(server, "/api/workbooks")).json()) as {
+				workbooks: { id: string }[];
+			};
+			expect(listed.workbooks.map((workbook) => workbook.id)).not.toContain("planted-ab12");
+			expect((await api(server, "/api/workbooks/planted-ab12")).status).toBe(404);
+			expect(await readFile(target, "utf8")).toBe("not a change log");
 		} finally {
 			await rm(outside, { recursive: true, force: true });
 		}

@@ -1,6 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	rmdir,
+	stat,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import {
@@ -45,7 +55,10 @@ function kindOf(dir: string): Kind {
 	// A symbolic link is not a folder even when it points at a directory: a path through it
 	// would leave the data directory. `lstat` does not follow the link.
 	if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() !== true) return "other";
-	if (existsSync(logFile(dir))) return "workbook";
+	// The change log must be a file of its own. A link in its place could point anywhere, and the
+	// server appends to the log and can cut its last line.
+	const log = lstatSync(logFile(dir), { throwIfNoEntry: false });
+	if (log !== undefined) return log.isFile() ? "workbook" : "other";
 	return existsSync(join(dir, "workbook.json")) ? "other" : "folder";
 }
 
@@ -59,6 +72,11 @@ function parentOf(folder: FolderPath): FolderPath {
 
 function label(folder: FolderPath): string {
 	return `/${folder}`;
+}
+
+/** Whether the directory of this workbook in this folder is there and holds its change log. */
+export function isWorkbookAt(dataDir: string, folder: FolderPath, id: WorkbookId): boolean {
+	return kindOf(workbookDir(dataDir, folder, id)) === "workbook";
 }
 
 export type Tree = {
@@ -190,7 +208,17 @@ export async function deleteFolder(dataDir: string, folder: FolderPath): Promise
 			`The folder ${label(folder)} is not empty. It still holds ${held.join(", ")}. Move or delete them first.`,
 		);
 	}
-	await rm(dir, { recursive: true });
+	// Remove what the check above saw and nothing else. A workbook that a file manager drops in
+	// at this moment makes `rmdir` fail, and the folder stays.
+	for (const name of OS_FILES) await rm(join(dir, name), { force: true });
+	try {
+		await rmdir(dir);
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOTEMPTY") {
+			throw new DomainError("conflict", `The folder ${label(folder)} is not empty.`);
+		}
+		throw error;
+	}
 }
 
 /** Creates an empty workbook folder in `folder`, and the folder when it is missing. */

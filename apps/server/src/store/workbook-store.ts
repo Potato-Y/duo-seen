@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import {
 	applyChange,
 	type Change,
@@ -13,6 +12,7 @@ import {
 import {
 	createWorkbookDir,
 	deleteFolder,
+	isWorkbookAt,
 	logFile,
 	makeFolder,
 	moveFolder,
@@ -115,6 +115,15 @@ export class WorkbookStore {
 
 	async #readTree(): Promise<Tree> {
 		const tree = await readTree(this.#dataDir);
+		// A person may keep a copy of a workbook directory elsewhere in the tree. A workbook stays
+		// where the server already uses it for as long as that directory is there, so its writes
+		// never switch to the copy.
+		for (const [id, known] of this.#folders) {
+			const found = tree.workbooks.get(id);
+			if (found !== undefined && found !== known && isWorkbookAt(this.#dataDir, known, id)) {
+				tree.workbooks.set(id, known);
+			}
+		}
 		this.#folders = tree.workbooks;
 		return tree;
 	}
@@ -122,9 +131,7 @@ export class WorkbookStore {
 	/** The folder of a workbook now. A person may have moved it outside the app. */
 	async #locate(id: WorkbookId): Promise<FolderPath> {
 		const known = this.#folders.get(id);
-		if (known !== undefined && existsSync(logFile(workbookDir(this.#dataDir, known, id)))) {
-			return known;
-		}
+		if (known !== undefined && isWorkbookAt(this.#dataDir, known, id)) return known;
 		const found = (await this.#readTree()).workbooks.get(id);
 		if (found === undefined) throw notFound(`Unknown workbook "${id}".`);
 		return found;
