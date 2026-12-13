@@ -1,5 +1,5 @@
 // Copies the web build into the server bundle, where cli.mjs serves it from `public/`, and the
-// repository README next to package.json, so the published npm package has one.
+// repository README and LICENSE next to package.json.
 import { copyFile, cp, rm, stat } from "node:fs/promises";
 
 const source = new URL("../../web/dist/", import.meta.url);
@@ -9,10 +9,13 @@ const found = await stat(source).then(
 	(entry) => entry.isDirectory(),
 	() => false,
 );
-await copyFile(
-	new URL("../../../README.md", import.meta.url),
-	new URL("../README.md", import.meta.url),
-);
+// npm puts README.md and LICENSE of the package folder into the published package.
+for (const name of ["README.md", "LICENSE"]) {
+	await copyFile(
+		new URL(`../../../${name}`, import.meta.url),
+		new URL(`../${name}`, import.meta.url),
+	);
+}
 await rm(target, { recursive: true, force: true });
 if (found) {
 	await cp(source, target, { recursive: true });
