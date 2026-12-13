@@ -7,3 +7,4 @@ coverage/
 .DS_Store
 apps/server/README.md
 apps/server/LICENSE
+.claude/
