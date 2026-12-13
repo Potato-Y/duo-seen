@@ -42,6 +42,7 @@ Run these from the repository root.
 
 - Use Conventional Commits: `type(scope): description`. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. Scopes: `core`, `server`, `web`, `mcp`, `adr`, `docs`.
 - Write the description and the body in Korean. Keep identifiers and technical terms in English. Example: `feat(core): column type 변환 시 cell 값을 변환`.
+- End every line with a noun form such as `~함`, `~추가`, `~변경`, or `~수정`. Do not write a sentence that ends in `~다` or `~요`. Write the body as a list of such lines.
 - Keep the subject under 72 characters and do not end it with a period.
 - Do not add an AI co-author, a generation notice, or model or session information.
 - Make one commit per change that stands on its own and passes `npm run check` and `npm test`.
