@@ -23,21 +23,19 @@ It runs on your own PC and stores each workbook as plain files, so you can read 
 
 You need Node.js 24 or later.
 
-```sh
-npx -y duo-seen
-```
-
-The server prints two addresses: one to open in the browser, and one to give to your agents. It listens on `127.0.0.1:4820` and keeps its data in `~/duo-seen`.
-
-The package is not on npm until the first release. Until then, run it from source:
+duo-seen is not on npm yet. Until the first release, run it from source:
 
 ```sh
-git clone --recurse-submodules git@github.com:Potato-Y/duo-seen.git
+git clone https://github.com/Potato-Y/duo-seen.git
 cd duo-seen
 npm install
 npm run build
 npm start
 ```
+
+The server prints two addresses: one to open in the browser, and one to give to your agents. It listens on `127.0.0.1:4820` and keeps its data in `~/duo-seen`.
+
+After the first release, `npx -y duo-seen` runs it without a clone.
 
 ### With Docker
 
@@ -104,7 +102,7 @@ No formulas, no undo of a single change, no import from CSV or XLSX, and no shar
 
 ## Develop
 
-See [`AGENTS.md`](AGENTS.md) and [`.agents/docs/develop/`](.agents/docs/develop/README.md). The reasons behind the design are in the ADRs under `.agents/docs/adr/`.
+See [`AGENTS.md`](AGENTS.md) and [`.agents/docs/develop/`](.agents/docs/develop/README.md). The reasons behind the design are in the ADRs under `.agents/docs/adr/`. That folder is a git submodule: `git submodule update --init` fetches it.
 
 ## License
 

@@ -3,6 +3,13 @@
 	"version": "0.1.0",
 	"description": "Workbooks that a person edits in the browser and AI agents edit over MCP, at the same time.",
 	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Potato-Y/duo-seen.git",
+		"directory": "apps/server"
+	},
+	"homepage": "https://github.com/Potato-Y/duo-seen#readme",
+	"bugs": "https://github.com/Potato-Y/duo-seen/issues",
 	"type": "module",
 	"bin": {
 		"duo-seen": "dist/cli.mjs"
