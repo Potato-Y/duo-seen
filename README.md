@@ -1,5 +1,7 @@
 # duo-seen
 
+English | [한국어](README.ko.md)
+
 duo-seen is a workbook that you and your AI agents edit at the same time. You work in the browser. Your agents work through MCP. Each side sees the other's edits as they happen, and every edit lands in a timeline with its reason.
 
 It runs on your own PC and stores each workbook as plain files, so you can read your data without the app.
@@ -15,6 +17,7 @@ It runs on your own PC and stores each workbook as plain files, so you can read 
 - You drag a column header or a sheet tab to change the order. You drag across the row numbers to select rows, then drag the selected rows to move them.
 - You drag across cells to select them, then copy and paste as in a spreadsheet: into another sheet, or to and from Excel. The corner of the table selects every cell.
 - A workbook exports to XLSX or CSV, and to HTML with the row bodies: one file, or a zip of small pages that an AI agent can read one at a time.
+- The page comes in English and Korean. It starts in the language of your browser, and you can change the language on the **Settings** page.
 
 ## Run it
 

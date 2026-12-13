@@ -5,6 +5,7 @@
 ```
 AGENTS.md                 instructions for AI agents, in Korean
 README.md                 what the app is, how to install and run it
+README.ko.md              the same text in Korean
 package.json              npm workspace root, shared dev dependencies, scripts
 biome.json                lint, format, and import boundary rules
 tsconfig.base.json        compiler options shared by every package
