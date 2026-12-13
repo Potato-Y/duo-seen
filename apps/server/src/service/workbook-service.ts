@@ -25,7 +25,7 @@ import {
 	sheetToCsv,
 	type Workbook,
 	type WorkbookId,
-	workbookIdFrom,
+	WorkbookIdSchema,
 } from "@duo-seen/core";
 import * as z from "zod";
 import { type HtmlLang, workbookToHtml, workbookToHtmlFiles } from "../export/html.ts";
@@ -70,10 +70,13 @@ export const DEFAULT_SHEET: OpInput = {
 	columns: [{ name: "Name", type: "text" }],
 };
 
-const SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
-function randomSuffix(): string {
-	return Array.from(randomBytes(4), (byte) => SUFFIX_ALPHABET[byte % 36]).join("");
+/** A new workbook id holds no part of the title, so a rename never leaves it stale (ADR 0015). */
+function newWorkbookId(): WorkbookId {
+	return WorkbookIdSchema.parse(
+		Array.from(randomBytes(10), (byte) => ID_ALPHABET[byte % 36]).join(""),
+	);
 }
 
 const TitleSchema = z.string().trim().min(1).max(MAX_TITLE_LENGTH);
@@ -178,7 +181,7 @@ export function createWorkbookService(store: WorkbookStore) {
 			const reason = reasonOf(caller, request.reason);
 			const title = parsed(TitleSchema, request.title, "title");
 			const folder = folderOf(request.folder ?? "");
-			const id = workbookIdFrom(title, randomSuffix());
+			const id = newWorkbookId();
 			const inputs: readonly OpInput[] =
 				request.inputs === undefined
 					? [DEFAULT_SHEET]

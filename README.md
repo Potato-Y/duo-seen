@@ -64,7 +64,7 @@ Then ask your agent something like: "Create a duo-seen workbook that compares th
 
 ## Your data
 
-Each workbook is a directory under `~/duo-seen/workbooks/`. The folders that you make in the app are directories there too, so the tree on disk is the tree in the app.
+Each workbook is a directory under `~/duo-seen/workbooks/`. The folders that you make in the app are directories there too, so the tree on disk is the tree in the app. A workbook directory is named by the workbook's id, 10 random letters and digits such as `k3f9x2m7qa`, so look in its `workbook.json` for the title.
 
 | File | Contents |
 | --- | --- |

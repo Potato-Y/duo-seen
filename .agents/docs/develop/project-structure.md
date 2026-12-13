@@ -35,7 +35,7 @@ One file per concept. No subfolders until a concept needs more than three files.
 | `body.ts` | The body catalog, `validateBody`, `describeBodyCatalog`. |
 | `summary.ts` | `summarizeChange`: a change as short text, given message templates. |
 | `names.ts` | `collectNames`: the display names that a change records. `rowLabel`. |
-| `ids.ts` | `slugify`, `workbookIdFrom`. |
+| `ids.ts` | `slugify`: a name as a safe file name. |
 | `folders.ts` | `FolderPathSchema` and the helpers for folder paths. |
 | `tokens.ts` | `estimateTokens`: the size of a text for an agent. |
 | `access.ts` | `Role`, `Action`, `can`. |

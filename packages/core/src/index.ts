@@ -25,7 +25,7 @@ export {
 	parentFolder,
 	ROOT_FOLDER,
 } from "./folders.ts";
-export { slugify, workbookIdFrom } from "./ids.ts";
+export { slugify } from "./ids.ts";
 export {
 	type Actor,
 	ActorSchema,

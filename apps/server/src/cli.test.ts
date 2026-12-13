@@ -187,6 +187,23 @@ describe("storage", () => {
 		expect(JSON.parse(await readFile(file, "utf8")).pid).toBe(server.child.pid);
 	});
 
+	it("keeps an id that an older version made from the title, which still lists, opens, and takes writes", async () => {
+		const first = await start();
+		const made = await createWorkbook(first);
+		await stop(first);
+		const old = "전기차-조사-3f9k";
+		await rename(join(dataDir, "workbooks", made), join(dataDir, "workbooks", old));
+
+		const second = await start();
+		const listed = (await (await api(second, "/api/workbooks")).json()) as {
+			workbooks: { id: string }[];
+		};
+		expect(listed.workbooks.map((workbook) => workbook.id)).toEqual([old]);
+		await addRow(second, encodeURIComponent(old), "Samsung SDI");
+		const state = await getWorkbook(second, encodeURIComponent(old));
+		expect(state).toMatchObject({ id: old, title: "Competitors", rev: 2 });
+	});
+
 	it("refuses to start a second server on the same data directory", async () => {
 		const first = await start();
 		const second = launch(dataDir);
@@ -532,7 +549,8 @@ describe("MCP tools", () => {
 			reason: "Start the supplier research",
 		});
 		const id = /workbook (\S+)/.exec(created.text)?.[1] ?? "";
-		expect(id).toMatch(/^suppliers-/);
+		// The id holds no part of the title (ADR 0015).
+		expect(id).toMatch(/^[a-z0-9]{10}$/);
 
 		const edited = await tool(client, "edit_workbook", {
 			workbook: id,
