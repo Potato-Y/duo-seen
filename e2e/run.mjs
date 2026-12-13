@@ -334,13 +334,58 @@ try {
 		hrefs.map((href) => fetch(`${base}${href}`).then((r) => r.status)),
 	);
 	check(
-		"the export menu offers XLSX and CSV, and both download",
-		hrefs.some((h) => h.endsWith("/export.xlsx")) &&
-			hrefs.some((h) => h.endsWith("/export.csv")) &&
-			statuses.every((s) => s === 200),
+		"the export menu offers XLSX, CSV, HTML, and the HTML zip, and all download",
+		["/export.xlsx", "/export.csv", "/export.html?lang=ko", "/export-html.zip?lang=ko"].every(
+			(end) => hrefs.some((h) => h.endsWith(end)),
+		) && statuses.every((s) => s === 200),
 		`${hrefs.join(" ")} ${statuses.join(",")}`,
 	);
+	const htmlHref = hrefs.find((h) => h.includes("/export.html"));
+	const exported = await fetch(`${base}${htmlHref}`).then((r) => r.text());
+	check(
+		"the HTML export holds the table and the row body, in the page language",
+		exported.includes("LG에너지솔루션 요약") &&
+			exported.includes("<th>회사</th>") &&
+			exported.includes("3 행"),
+	);
 	await page.keyboard.press("Escape");
+
+	// Folders: an agent creates a workbook in a folder, and the sidebar shows it without a reload.
+	await call("create_workbook", {
+		title: "폴더 안의 조사",
+		folder: "연구/배터리",
+		reason: "폴더에 workbook 생성",
+	});
+	check("the sidebar shows a folder that an agent created", await has("nav", "연구"));
+	for (const name of ["연구", "배터리"]) {
+		const toggle = await page.evaluateHandle(
+			(text) =>
+				[...document.querySelectorAll("nav button[aria-expanded=false]")].find(
+					(button) => button.textContent.trim() === text,
+				),
+			name,
+		);
+		if (toggle.asElement() !== null) await toggle.asElement().click();
+		await sleep(200);
+	}
+	check("the workbook inside the folders is listed", await has("nav a", "폴더 안의 조사"));
+	const current = await page.$eval("nav a[aria-current=page]", (link) => link.textContent.trim());
+	check("the sidebar marks the open workbook", current === "전기차 배터리 시장 조사", current);
+	const inFolder = await page.evaluateHandle(() =>
+		[...document.querySelectorAll("nav a")].find((a) => a.textContent.includes("폴더 안의 조사")),
+	);
+	await inFolder.asElement().click();
+	check(
+		"a click in the sidebar opens the other workbook",
+		(await has("header", "폴더 안의 조사")) &&
+			(await has("nav a[aria-current=page]", "폴더 안의 조사")),
+	);
+	const library = await fetch(`${base}/api/workbooks`).then((r) => r.json());
+	check(
+		"the listing has the folders and the folder of each workbook",
+		library.folders.includes("연구/배터리") &&
+			library.workbooks.some((w) => w.title === "폴더 안의 조사" && w.folder === "연구/배터리"),
+	);
 
 	await page.setViewport({ width: 1000, height: 800 });
 	await sleep(400);
