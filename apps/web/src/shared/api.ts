@@ -30,11 +30,21 @@ const ErrorBodySchema = z.object({ error: z.object({ code: z.string(), message: 
 const WorkbookSummarySchema = z.object({
 	id: WorkbookIdSchema,
 	title: z.string(),
+	folder: z.string(),
 	rev: z.number(),
 	updatedAt: z.string(),
 	sheets: z.array(z.object({ id: SheetIdSchema, name: z.string(), rows: z.number() })),
 });
 export type WorkbookSummary = z.infer<typeof WorkbookSummarySchema>;
+
+const LibrarySchema = z.object({
+	folders: z.array(z.string()),
+	workbooks: z.array(WorkbookSummarySchema),
+});
+/** Every folder and every workbook, as `GET /api/workbooks` returns them. */
+export type Library = z.infer<typeof LibrarySchema>;
+
+const FolderResultSchema = z.object({ path: z.string() });
 
 const ChangeResultSchema = z.object({ change: ChangeSchema.nullable() });
 const SessionSchema = z.object({ actor: ActorSchema });
@@ -76,8 +86,8 @@ export function errorMessage(error: unknown): string {
 	return error instanceof ApiError ? error.message : String(error);
 }
 
-export function listWorkbooks(): Promise<WorkbookSummary[]> {
-	return parsed("/api/workbooks", z.array(WorkbookSummarySchema));
+export function listWorkbooks(): Promise<Library> {
+	return parsed("/api/workbooks", LibrarySchema);
 }
 
 // shortcut: core exports no Workbook schema, so the full workbook is trusted as the server sent it.
@@ -86,8 +96,26 @@ async function workbook(response: Promise<Response>): Promise<Workbook> {
 	return (await response).json();
 }
 
-export function createWorkbook(title: string): Promise<Workbook> {
-	return workbook(request("/api/workbooks", { method: "POST", body: { title } }));
+export function createWorkbook(title: string, folder?: string): Promise<Workbook> {
+	const body = folder === undefined ? { title } : { title, folder };
+	return workbook(request("/api/workbooks", { method: "POST", body }));
+}
+
+export async function moveWorkbook(id: WorkbookId, folder: string): Promise<void> {
+	await request(`${workbookPath(id)}/move`, { method: "POST", body: { folder } });
+}
+
+export async function createFolder(path: string): Promise<void> {
+	await parsed("/api/folders", FolderResultSchema, { method: "POST", body: { path } });
+}
+
+/** Renames or moves a folder. `to` is the whole new path. */
+export async function moveFolder(from: string, to: string): Promise<void> {
+	await parsed("/api/folders/move", FolderResultSchema, { method: "POST", body: { from, to } });
+}
+
+export async function deleteFolder(path: string): Promise<void> {
+	await request("/api/folders/delete", { method: "POST", body: { path } });
 }
 
 export function getWorkbook(id: WorkbookId): Promise<Workbook> {
@@ -135,6 +163,12 @@ export function xlsxUrl(id: WorkbookId): string {
 	return `${workbookPath(id)}/export.xlsx`;
 }
 
+/** The workbook as one HTML file, or as a zip of small pages, with the row bodies (ADR 0014). */
+export function htmlUrl(id: WorkbookId, form: "file" | "zip", lang: "en" | "ko"): string {
+	const name = form === "file" ? "export.html" : "export-html.zip";
+	return `${workbookPath(id)}/${name}?lang=${lang}`;
+}
+
 export function csvUrl(id: WorkbookId, sheetId: SheetId): string {
 	return `${workbookPath(id)}/sheets/${encodeURIComponent(sheetId)}/export.csv`;
 }
@@ -144,6 +178,8 @@ export type ChangeStreamHandlers = {
 	onChange(change: Change): void;
 	/** The stream failed or sent something unreadable. The caller closes it and reconnects. */
 	onError(): void;
+	/** The folder tree changed. The caller loads `GET /api/workbooks` again. */
+	onLibrary?(): void;
 };
 
 /** Opens the event stream of one workbook. Returns a function that closes it. */
@@ -167,5 +203,17 @@ export function openChangeStream(
 		if (change.success) handlers.onChange(change.data);
 		else handlers.onError();
 	});
+	source.addEventListener("library", () => handlers.onLibrary?.());
+	return () => source.close();
+}
+
+/**
+ * Opens the stream of `library` events for a page without a workbook. `onOpen` also runs after
+ * the browser reconnects, so the caller can load what it missed. Returns a function that closes it.
+ */
+export function openLibraryStream(handlers: { onOpen(): void; onLibrary(): void }): () => void {
+	const source = new EventSource("/api/events");
+	source.addEventListener("open", () => handlers.onOpen());
+	source.addEventListener("library", () => handlers.onLibrary());
 	return () => source.close();
 }

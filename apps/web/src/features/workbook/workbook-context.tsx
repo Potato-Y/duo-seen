@@ -31,9 +31,28 @@ const HTTP_TRANSPORT: StoreTransport = {
 
 const StoreContext = createContext<WorkbookStore | null>(null);
 
-/** Creates the store of one workbook and runs it while the calling component is mounted. */
-export function useWorkbookStore(id: WorkbookId): WorkbookStore {
-	const [store] = useState(() => new WorkbookStore(id, HTTP_TRANSPORT));
+/**
+ * Creates the store of one workbook and runs it while the calling component is mounted.
+ * `onLibrary` runs on each `library` event of the workbook's stream, and when the stream opens,
+ * since an event may have been missed while it was closed.
+ */
+export function useWorkbookStore(id: WorkbookId, onLibrary: () => void): WorkbookStore {
+	const [store] = useState(
+		() =>
+			new WorkbookStore(id, {
+				...HTTP_TRANSPORT,
+				// A page holds one stream, so the library events come on the workbook's own.
+				openEvents: (workbookId, since, handlers) =>
+					openChangeStream(workbookId, since, {
+						...handlers,
+						onOpen: () => {
+							handlers.onOpen();
+							onLibrary();
+						},
+						onLibrary,
+					}),
+			}),
+	);
 	useEffect(() => store.start(), [store]);
 	return store;
 }

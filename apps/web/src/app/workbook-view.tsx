@@ -17,8 +17,10 @@ type Panel =
 	| { readonly kind: "timeline" }
 	| { readonly kind: "row"; readonly sheetId: SheetId; readonly rowId: RowId };
 
+type WorkbookViewProps = { libraryOpen: boolean; onToggleLibrary(): void };
+
 /** The workbook page: header, info, sheet tabs, the grid, and the right panel. */
-export function WorkbookView() {
+export function WorkbookView({ libraryOpen, onToggleLibrary }: WorkbookViewProps) {
 	const { workbook } = useWorkbookState();
 	// At 1280px and wider the panel is a column beside the grid. Narrower, it is a drawer.
 	const wide = useMediaQuery("(min-width: 1280px)");
@@ -60,11 +62,13 @@ export function WorkbookView() {
 		);
 
 	return (
-		<div className="flex h-dvh flex-col">
+		<div className="flex min-h-0 flex-1 flex-col">
 			<WorkbookHeader
 				activeSheet={sheet}
 				timelineOpen={panelOpen && panel.kind === "timeline"}
 				onToggleTimeline={toggleTimeline}
+				libraryOpen={libraryOpen}
+				onToggleLibrary={onToggleLibrary}
 			/>
 			<div className="flex min-h-0 flex-1">
 				<main className="flex min-w-0 flex-1 flex-col">

@@ -1,11 +1,16 @@
 import type { WorkbookId } from "@duo-seen/core";
+import { reloadLibrary } from "../features/library/index.ts";
 import { useStoreState, useWorkbookStore, WorkbookProvider } from "../features/workbook/index.ts";
 import { m } from "../shared/messages.ts";
 import { Link } from "../shared/navigation.tsx";
 import { WorkbookView } from "./workbook-view.tsx";
 
-export function WorkbookPage({ id }: { id: WorkbookId }) {
-	const store = useWorkbookStore(id);
+const reloadOnLibrary = () => void reloadLibrary();
+
+type WorkbookPageProps = { id: WorkbookId; libraryOpen: boolean; onToggleLibrary(): void };
+
+export function WorkbookPage({ id, libraryOpen, onToggleLibrary }: WorkbookPageProps) {
+	const store = useWorkbookStore(id, reloadOnLibrary);
 	const state = useStoreState(store);
 	switch (state.status) {
 		case "loading":
@@ -23,7 +28,7 @@ export function WorkbookPage({ id }: { id: WorkbookId }) {
 		case "ready":
 			return (
 				<WorkbookProvider store={store}>
-					<WorkbookView />
+					<WorkbookView libraryOpen={libraryOpen} onToggleLibrary={onToggleLibrary} />
 				</WorkbookProvider>
 			);
 		default: {
