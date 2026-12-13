@@ -6,6 +6,7 @@ import {
 	MAX_FOLDER_NAME_LENGTH,
 	type SummaryMessages,
 } from "@duo-seen/core";
+import { currentLanguage } from "./language.ts";
 
 // Every user-visible string. `ko` is typed as `Messages`, so both languages have the same keys.
 
@@ -66,6 +67,10 @@ const en = {
 		"It disappears from this list. Its folder moves to the trash folder of the data directory.",
 	workbookMissing: "This workbook could not be opened.",
 	backToList: "Back to workbooks",
+
+	settings: "Settings",
+	language: "Language",
+	settingsNotStored: "This browser cannot store the setting.",
 
 	newFolder: "New folder",
 	newWorkbookHere: "New workbook here",
@@ -277,6 +282,10 @@ const ko: Messages = {
 	workbookMissing: "이 워크북을 열 수 없습니다.",
 	backToList: "워크북 목록으로",
 
+	settings: "설정",
+	language: "언어",
+	settingsNotStored: "이 브라우저에 설정을 저장할 수 없습니다.",
+
 	newFolder: "새 폴더",
 	newWorkbookHere: "이 폴더에 새 워크북",
 	newFolderInside: "이 폴더 안에 새 폴더",
@@ -459,12 +468,13 @@ const ko: Messages = {
 	revision: (rev) => `#${rev}`,
 };
 
-const isKorean = typeof navigator !== "undefined" && /^ko\b/i.test(navigator.language);
+/**
+ * The page language, for `Intl` formatters and the `lang` attribute. It is read once: a change
+ * of language reloads the page.
+ */
+export const LOCALE = currentLanguage();
 
-/** The page language, for `Intl` formatters and the `lang` attribute. */
-export const LOCALE = isKorean ? "ko" : "en";
-
-export const m: Messages = isKorean ? ko : en;
+export const m: Messages = { en, ko }[LOCALE];
 
 /** The name of the app. It is a name, so it is the same in every language. */
 export const APP_NAME = "duo-seen";

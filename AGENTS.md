@@ -52,6 +52,7 @@ npm workspace이며 package는 3개입니다.
 
 - `develop/` 문서는 현재 적용되는 규칙을 기술하고, ADR은 그 규칙을 정한 이유를 기술합니다.
 - 코드 변경으로 인해 문서의 내용이 사실과 달라지면, 같은 commit에서 문서를 수정합니다.
+- `README.md`(영어)와 `README.ko.md`(한국어)는 같은 내용을 담습니다. 한쪽을 수정하면 같은 commit에서 다른 쪽도 수정합니다.
 - 문서를 작성하는 규칙은 각 폴더의 `README.md`에 있습니다.
 - ADR을 추가할 때는 submodule 안에서 먼저 commit한 다음, 이 저장소에서 submodule pointer를 commit합니다.
 

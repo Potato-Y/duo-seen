@@ -176,6 +176,70 @@ try {
 		"the project title heads the home page",
 		(await page.$eval("main h1", (h1) => h1.textContent.trim())) === "duo-seen",
 	);
+
+	// Settings: the person picks a language. The browser prefers Korean throughout, and the page
+	// is in Korean again at the end.
+	/** The heading, the shown option of the language select, and the `lang` of the page. */
+	const settingsView = () =>
+		page.waitForSelector("main select", { timeout: 6000 }).then(() =>
+			page.evaluate(() => ({
+				heading: document.querySelector("main h1")?.textContent,
+				shown: document.querySelector("main select")?.selectedOptions[0]?.textContent,
+				lang: document.documentElement.lang,
+			})),
+		);
+	// A page that does not reload fails the checks after it instead of stopping the run.
+	const chooseLanguage = (value) =>
+		Promise.all([
+			page.waitForNavigation({ timeout: 6000 }).catch(() => null),
+			page.select("main select", value),
+		]);
+	await page.click('main a[href="/settings"][aria-label="설정"]');
+	const koSettings = await settingsView();
+	check(
+		"the settings link on the home page opens the settings page in Korean",
+		new URL(page.url()).pathname === "/settings" &&
+			koSettings.heading === "설정" &&
+			koSettings.shown === "한국어",
+		JSON.stringify(koSettings),
+	);
+	await chooseLanguage("en");
+	const enSettings = await settingsView();
+	check(
+		"choosing English reloads the settings page in English",
+		enSettings.lang === "en" && enSettings.heading === "Settings" && enSettings.shown === "English",
+		JSON.stringify(enSettings),
+	);
+	await page.goto(`${base}/`);
+	check(
+		"the choice of English holds on a fresh load although the browser prefers Korean",
+		(await page.evaluate(() => document.documentElement.lang)) === "en" &&
+			(await page.waitForSelector('main button[aria-label="New workbook"]', { timeout: 6000 }).then(
+				() => true,
+				() => false,
+			)),
+	);
+	await page.goto(`${base}/w/${encodeURIComponent(id)}`);
+	const sidebarSettings = await page
+		.waitForSelector('nav a[href="/settings"]', { timeout: 6000 })
+		.catch(() => null);
+	const sidebarLabel = await sidebarSettings?.evaluate((link) => link.getAttribute("aria-label"));
+	check(
+		"the workbook page has the settings link in its sidebar",
+		sidebarLabel === "Settings",
+		String(sidebarLabel),
+	);
+	if (sidebarSettings === null) await page.goto(`${base}/settings`);
+	else await sidebarSettings.click();
+	await page.waitForSelector("main select", { timeout: 6000 });
+	await chooseLanguage("ko");
+	const backToKo = await settingsView();
+	check(
+		"choosing 한국어 brings the Korean page back",
+		backToKo.lang === "ko" && backToKo.heading === "설정" && backToKo.shown === "한국어",
+		JSON.stringify(backToKo),
+	);
+	await page.goto(`${base}/`);
 	// The tree's create button shows a draft row. Nothing is created before the person saves it.
 	const creates = [];
 	page.on("request", (request) => {
@@ -800,7 +864,7 @@ try {
 	await search.type("폴더 안");
 	await sleep(300);
 	const found = await page.evaluate(() => ({
-		workbooks: [...document.querySelectorAll("main a")].map((a) => a.textContent.trim()),
+		workbooks: [...document.querySelectorAll("main section a")].map((a) => a.textContent.trim()),
 		folders: [...document.querySelectorAll("main button[aria-expanded=true]")].map((b) =>
 			b.textContent.trim(),
 		),

@@ -13,12 +13,14 @@ export type RowRoute = { readonly sheetId: SheetId; readonly rowId: RowId };
 export type Route =
 	| { readonly page: "list" }
 	| { readonly page: "workbook"; readonly id: WorkbookId; readonly row: RowRoute | null }
+	| { readonly page: "settings" }
 	| { readonly page: "missing" };
 
 const WORKBOOK_PATH = /^\/w\/([^/]+)(?:\/r\/([^/]+)\/([^/]+))?\/?$/;
 
 export function matchRoute(pathname: string): Route {
 	if (pathname === "/") return { page: "list" };
+	if (pathname === "/settings" || pathname === "/settings/") return { page: "settings" };
 	const match = WORKBOOK_PATH.exec(pathname);
 	if (match?.[1] === undefined) return { page: "missing" };
 	let decoded: string;
