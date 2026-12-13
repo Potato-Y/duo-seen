@@ -300,3 +300,39 @@ test("a move after itself or after an unknown item is refused", () => {
 		"not_found",
 	);
 });
+
+test("a row moves to follow another row, or to the front, and keeps its cells and body", () => {
+	let log = startLog("Rows", [
+		{ op: "sheet.add", name: "S", columns: [{ name: "A", type: "text" }] },
+	]);
+	const body = { root: "t", elements: { t: { type: "Text", props: { text: "kept" } } } };
+	log = write(log, [
+		{ op: "row.add", sheetId: "s1", cells: { c1: "one" }, body },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "two" } },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "three" } },
+	]);
+	const order = () => first(log.state.sheets).rows.map((row) => row.cells.c1);
+	log = write(log, [{ op: "row.move", sheetId: "s1", rowId: "r1", after: "r3" }]);
+	expect(order()).toEqual(["two", "three", "one"]);
+	log = write(log, [{ op: "row.move", sheetId: "s1", rowId: "r3", after: null }]);
+	expect(order()).toEqual(["three", "two", "one"]);
+	expect(first(log.state.sheets).bodies).toEqual({ r1: body });
+	expect(log.changes.at(-1)?.names).toEqual({ s1: "S", r3: "three" });
+});
+
+test("a row move to the same place changes nothing, and a bad target is refused", () => {
+	let log = startLog("Rows", [
+		{ op: "sheet.add", name: "S", columns: [{ name: "A", type: "text" }] },
+	]);
+	log = write(log, [
+		{ op: "row.add", sheetId: "s1", cells: { c1: "one" } },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "two" } },
+	]);
+	expect(write(log, [{ op: "row.move", sheetId: "s1", rowId: "r2", after: "r1" }])).toBe(log);
+	expect(write(log, [{ op: "row.move", sheetId: "s1", rowId: "r1", after: null }])).toBe(log);
+	const move = (rowId: "r1" | "r9", after: "r1" | "r9" | null) =>
+		codeOf(() => write(log, [{ op: "row.move", sheetId: "s1", rowId, after }]));
+	expect(move("r1", "r1")).toBe("invalid_input");
+	expect(move("r1", "r9")).toBe("not_found");
+	expect(move("r9", null)).toBe("not_found");
+});

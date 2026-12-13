@@ -18,6 +18,7 @@ export type SummaryMessages = {
 	rowsAdded(sheet: string, rows: readonly string[]): string;
 	rowUpdated(sheet: string, row: string, fields: string): string;
 	rowsDeleted(sheet: string, rows: readonly string[]): string;
+	rowsMoved(sheet: string, rows: readonly string[]): string;
 	bodySet(sheet: string, row: string): string;
 	bodyRemoved(sheet: string, row: string): string;
 	descriptionEdited(rev: number): string;
@@ -45,6 +46,7 @@ export const EN_SUMMARY: SummaryMessages = {
 	rowsAdded: (sheet, rows) => `${sheet}: added ${rowList(rows, "row")}`,
 	rowUpdated: (sheet, row, fields) => `${sheet}: updated "${row}" (${fields})`,
 	rowsDeleted: (sheet, rows) => `${sheet}: deleted ${rowList(rows, "row")}`,
+	rowsMoved: (sheet, rows) => `${sheet}: moved ${rowList(rows, "row")}`,
 	bodySet: (sheet, row) => `${sheet}: wrote the body of "${row}"`,
 	bodyRemoved: (sheet, row) => `${sheet}: removed the body of "${row}"`,
 	descriptionEdited: (rev) => `Edited the description of revision ${rev}`,
@@ -73,7 +75,7 @@ function valueText(
 }
 
 type Line = { readonly text: string; readonly minor: boolean };
-type RowRunOp = Extract<Op, { op: "row.add" | "row.delete" }>;
+type RowRunOp = Extract<Op, { op: "row.add" | "row.delete" | "row.move" }>;
 
 function describeOp(
 	op: Exclude<Op, RowRunOp>,
@@ -153,15 +155,18 @@ export function summarizeChange(change: Change, m: SummaryMessages, maxLines = 6
 	);
 
 	for (const op of change.ops) {
-		if (op.op === "row.add" || op.op === "row.delete") {
+		if (op.op === "row.add" || op.op === "row.delete" || op.op === "row.move") {
 			const key = `${op.op} ${op.sheetId}`;
 			let rows = runs.get(key);
 			if (rows === undefined) {
 				const list: string[] = [];
 				const sheet = name(op.sheetId);
-				const render =
-					op.op === "row.add" ? () => m.rowsAdded(sheet, list) : () => m.rowsDeleted(sheet, list);
-				lines.push({ render, minor: false });
+				const word = {
+					"row.add": m.rowsAdded,
+					"row.delete": m.rowsDeleted,
+					"row.move": m.rowsMoved,
+				}[op.op];
+				lines.push({ render: () => word(sheet, list), minor: false });
 				runs.set(key, list);
 				rows = list;
 			}

@@ -129,5 +129,12 @@ export function buildScenario(): Log {
 	step([{ op: "sheet.move", sheetId: "s3", after: null }], USER);
 	step([{ op: "column.move", sheetId: "s1", columnId: "c9", after: "c5" }]);
 	step([{ op: "column.move", sheetId: "s1", columnId: "c1", after: "c2" }], USER);
+	// Steps from here on were added with row moves.
+	step([
+		{ op: "row.add", sheetId: "s1", cells: { c1: "CATL" } },
+		{ op: "row.add", sheetId: "s1", cells: { c1: "BYD" } },
+	]);
+	step([{ op: "row.move", sheetId: "s1", rowId: "r6", after: null }], USER);
+	step([{ op: "row.move", sheetId: "s1", rowId: "r1", after: "r5" }]);
 	return log;
 }

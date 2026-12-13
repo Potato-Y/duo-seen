@@ -20,3 +20,6 @@
 {"rev":20,"ts":"2026-01-01T00:20:00.000Z","actor":{"kind":"user","name":"owner"},"reason":null,"ops":[{"op":"sheet.move","sheetId":"s3","after":null}],"names":{"s3":"Archive"}}
 {"rev":21,"ts":"2026-01-01T00:21:00.000Z","actor":{"kind":"agent","name":"test-agent"},"reason":"Test","ops":[{"op":"column.move","sheetId":"s1","columnId":"c9","after":"c5"}],"names":{"s1":"Companies","c9":"Ranking"}}
 {"rev":22,"ts":"2026-01-01T00:22:00.000Z","actor":{"kind":"user","name":"owner"},"reason":null,"ops":[{"op":"column.move","sheetId":"s1","columnId":"c1","after":"c2"}],"names":{"s1":"Companies","c1":"Name"}}
+{"rev":23,"ts":"2026-01-01T00:23:00.000Z","actor":{"kind":"agent","name":"test-agent"},"reason":"Test","ops":[{"op":"row.add","sheetId":"s1","row":{"id":"r5","cells":{"c1":"CATL"}},"after":"r3"},{"op":"row.add","sheetId":"s1","row":{"id":"r6","cells":{"c1":"BYD"}},"after":"r5"}],"names":{"s1":"Companies","r5":"r5","r6":"r6"}}
+{"rev":24,"ts":"2026-01-01T00:24:00.000Z","actor":{"kind":"user","name":"owner"},"reason":null,"ops":[{"op":"row.move","sheetId":"s1","rowId":"r6","after":null}],"names":{"s1":"Companies","r6":"r6"}}
+{"rev":25,"ts":"2026-01-01T00:25:00.000Z","actor":{"kind":"agent","name":"test-agent"},"reason":"Test","ops":[{"op":"row.move","sheetId":"s1","rowId":"r1","after":"r5"}],"names":{"s1":"Companies","r1":"120"}}

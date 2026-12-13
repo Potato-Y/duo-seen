@@ -194,6 +194,11 @@ export function applyOp(state: Workbook, op: Op): Workbook {
 				const bodies = op.rowId in sheet.bodies ? without(sheet.bodies, op.rowId) : sheet.bodies;
 				return { ...sheet, rows, bodies };
 			});
+		case "row.move":
+			return updateSheet(state, op.sheetId, (sheet) => ({
+				...sheet,
+				rows: moveAfter(sheet.rows, op.rowId, op.after, "row"),
+			}));
 		case "body.set":
 			return updateSheet(state, op.sheetId, (sheet) => {
 				if (!sheet.rows.some((row) => row.id === op.rowId)) {

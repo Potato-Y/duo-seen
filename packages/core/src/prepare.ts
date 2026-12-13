@@ -433,6 +433,15 @@ function prepareInput(work: Work, input: OpInput): void {
 			rowOf(sheetOf(work.state, input.sheetId), input.rowId);
 			push(work, { op: "row.delete", sheetId: input.sheetId, rowId: input.rowId });
 			return;
+		case "row.move": {
+			const sheet = sheetOf(work.state, input.sheetId);
+			rowOf(sheet, input.rowId);
+			if (input.after !== null) rowOf(sheet, input.after);
+			if (input.after === input.rowId) throw invalid("A row cannot follow itself.");
+			if (predecessor(sheet.rows, input.rowId) === input.after) return;
+			push(work, { op: "row.move", sheetId: sheet.id, rowId: input.rowId, after: input.after });
+			return;
+		}
 		case "body.set": {
 			const sheet = sheetOf(work.state, input.sheetId);
 			rowOf(sheet, input.rowId);

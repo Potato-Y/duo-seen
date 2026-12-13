@@ -2,9 +2,9 @@
 	"id": "test",
 	"title": "Battery makers 2026",
 	"info": "# Goal\n\nCompare suppliers.",
-	"rev": 22,
+	"rev": 25,
 	"createdAt": "2026-01-01T00:01:00.000Z",
-	"updatedAt": "2026-01-01T00:22:00.000Z",
+	"updatedAt": "2026-01-01T00:25:00.000Z",
 	"sheets": [
 		{
 			"id": "s3",
@@ -85,6 +85,25 @@
 			],
 			"rows": [
 				{
+					"id": "r6",
+					"cells": {
+						"c1": "BYD"
+					}
+				},
+				{
+					"id": "r3",
+					"cells": {
+						"c1": "line one\nline two",
+						"c6": "o4"
+					}
+				},
+				{
+					"id": "r5",
+					"cells": {
+						"c1": "CATL"
+					}
+				},
+				{
 					"id": "r1",
 					"cells": {
 						"c1": "삼성SDI",
@@ -94,13 +113,6 @@
 						"c5": "o2",
 						"c6": "o3"
 					}
-				},
-				{
-					"id": "r3",
-					"cells": {
-						"c1": "line one\nline two",
-						"c6": "o4"
-					}
 				}
 			],
 			"bodies": {}
@@ -109,7 +121,7 @@
 	"next": {
 		"sheet": 4,
 		"column": 11,
-		"row": 5,
+		"row": 7,
 		"option": 7
 	},
 	"notes": {

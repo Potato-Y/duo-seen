@@ -41,6 +41,7 @@ test("the frozen v1 log uses every operation kind", () => {
 		"row.add": true,
 		"row.update": true,
 		"row.delete": true,
+		"row.move": true,
 		"body.set": true,
 		"change.annotate": true,
 	};

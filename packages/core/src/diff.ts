@@ -37,6 +37,8 @@ function orderOf<Id extends string>(ids: Id[]) {
 	return {
 		isAt: (index: number, id: Id) => ids[index] === id,
 		place(index: number, id: Id): void {
+			// A sheet can have thousands of rows, and most are in place already.
+			if (ids[index] === id) return;
 			const at = ids.indexOf(id);
 			if (at !== -1) ids.splice(at, 1);
 			ids.splice(index, 0, id);
@@ -91,9 +93,14 @@ function diffSheet(sheet: Sheet, target: Sheet): Op[] {
 		if (!targetRows.has(row.id)) ops.push({ op: "row.delete", sheetId, rowId: row.id });
 	}
 	const currentRows = byId(sheet.rows);
+	const rowOrder = orderOf(sheet.rows.filter((row) => targetRows.has(row.id)).map((row) => row.id));
 	let afterRow: RowId | null = null;
-	for (const row of target.rows) {
+	for (const [index, row] of target.rows.entries()) {
 		const existing = currentRows.get(row.id);
+		if (existing !== undefined && !rowOrder.isAt(index, row.id)) {
+			ops.push({ op: "row.move", sheetId, rowId: row.id, after: afterRow });
+		}
+		rowOrder.place(index, row.id);
 		if (existing === undefined) ops.push({ op: "row.add", sheetId, row, after: afterRow });
 		else ops.push(...diffRow(sheet, target, existing, row));
 
@@ -110,9 +117,7 @@ function diffSheet(sheet: Sheet, target: Sheet): Op[] {
  * The operations that turn the content of `current` (title, info, sheets) into the content of
  * `target`. Items keep their ids. Notes and id counters are not content and stay as they are.
  *
- * Sheets and columns can move, so the diff also brings them into the target order. Rows have
- * no move operation: rows that both states share are already in the same order. When rows get
- * one, this function must emit it. The restore test catches that.
+ * Sheets, columns, and rows can move, so the diff also brings them into the target order.
  */
 export function diff(current: Workbook, target: Workbook): Op[] {
 	const ops: Op[] = [];

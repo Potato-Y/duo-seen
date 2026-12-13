@@ -41,11 +41,13 @@ test("a sheet becomes one header record and one record per row, in the text form
 	const { state } = buildScenario();
 	const companies = state.sheets.find((sheet) => sheet.name === "Companies");
 	if (companies === undefined) throw new Error("The scenario has no Companies sheet.");
-	// The columns are in the order that the last column moves of the scenario left.
+	// The columns and the rows are in the order that the moves of the scenario left.
 	expect(parse(sheetToCsv(companies, { rowIds: true, guardFormulas: false }))).toEqual([
 		["_id", "Price", "Name", "Listed", "Founded", "Status", "Ranking", "Tags"],
-		["r1", "120", "삼성SDI", "true", "1970-01-20", "Done", "", "battery"],
+		["r6", "", "BYD", "false", "", "", "", ""],
 		["r3", "", "line one\nline two", "false", "", "", "", "ev"],
+		["r5", "", "CATL", "false", "", "", "", ""],
+		["r1", "120", "삼성SDI", "true", "1970-01-20", "Done", "", "battery"],
 	]);
 });
 

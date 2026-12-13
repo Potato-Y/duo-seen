@@ -86,6 +86,12 @@ export const OpSchema = z.discriminatedUnion("op", [
 	}),
 	z.strictObject({ op: z.literal("row.delete"), sheetId: SheetIdSchema, rowId: RowIdSchema }),
 	z.strictObject({
+		op: z.literal("row.move"),
+		sheetId: SheetIdSchema,
+		rowId: RowIdSchema,
+		after: RowIdSchema.nullable(),
+	}),
+	z.strictObject({
 		op: z.literal("body.set"),
 		sheetId: SheetIdSchema,
 		rowId: RowIdSchema,
@@ -204,6 +210,12 @@ export const OpInputSchema = z.discriminatedUnion("op", [
 		cells: CellInputsSchema,
 	}),
 	z.strictObject({ op: z.literal("row.delete"), sheetId: SheetIdSchema, rowId: RowIdSchema }),
+	z.strictObject({
+		op: z.literal("row.move"),
+		sheetId: SheetIdSchema,
+		rowId: RowIdSchema,
+		after: RowIdSchema.nullable(),
+	}),
 	z.strictObject({
 		op: z.literal("body.set"),
 		sheetId: SheetIdSchema,
