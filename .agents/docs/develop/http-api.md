@@ -40,7 +40,7 @@ This is the reference for the routes that the web client uses. The server serves
 | `GET /api/workbooks/:id/export.html?lang=<en\|ko>` | | The workbook as one HTML file, with the row bodies. |
 | `GET /api/workbooks/:id/export-html.zip?lang=<en\|ko>` | | The workbook as a zip of small HTML pages, with the row bodies. ADR 0014 gives the layout. |
 | `GET /api/workbooks/:id/sheets/:sheetId/export.csv` | | One sheet as CSV, without the `_id` column. No bodies. |
-| `GET /api/session` | | `{ actor, role, version }` for the caller. |
+| `GET /api/session` | | `{ actor, role, version, web }` for the caller. `web` is the entry script of the web build that the server process started with, or `null` without one. A page compares it with its own script and warns when they differ. |
 
 ## `OpInput`
 

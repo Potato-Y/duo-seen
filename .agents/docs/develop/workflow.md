@@ -23,6 +23,8 @@ Run these from the repository root.
 | `npm run check` | Runs Biome and the TypeScript compiler on every package. |
 | `npm run fix` | Applies Biome's safe fixes and formatting. |
 
+`npm run build` replaces the files that a running server serves, but not the code of that server process. Restart the server after a build: stop it, then `npm start`. Until then a page shows a warning that it and the server are from different versions.
+
 ## Before you call a task done
 
 1. `npm run check` and `npm test` pass.
