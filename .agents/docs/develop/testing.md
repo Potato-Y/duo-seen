@@ -23,7 +23,8 @@ Tests run with Vitest. `npm test` runs every package.
 | Storage | A workbook written by one server instance loads in a new instance with the same state. A torn last line is dropped. A second server on the same data directory fails to start. |
 | HTTP and MCP | A write through MCP appears on the event stream and in `GET /api/workbooks/:id`. A write without a reason through MCP fails. Every MCP tool is called at least once. |
 | Guard | A foreign `Origin` and a foreign `Host` get 403. A body that is not JSON gets 415. With `--require-token`, a request without the token gets 401, and the bearer header, the query parameter, and the cookie each pass. |
-| Export | The CSV and the XLSX hold the cells and no body text. The XLSX has no `docProps`. |
+| Export | The CSV and the XLSX hold the cells and no body text. The XLSX has no `docProps`. The HTML export escapes every text, renders every body component, and splits a large sheet into pages under the token limit. |
+| Folders | A workbook that moves keeps its id and content, and the next write lands in the moved directory. A folder rename moves the workbooks inside. A path that leaves `workbooks/` is refused. A write that races a folder move is not lost. |
 | Body renderer | One body with every catalog component renders its content, without a script or an image. |
 
 ## Server tests

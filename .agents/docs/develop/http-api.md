@@ -27,8 +27,8 @@ This is the reference for the routes that the web client uses. The server serves
 | `POST /api/workbooks` | `{ title, folder? }` | 201 and the new `Workbook`. It has one sheet with one text column. A missing folder on the path is created. |
 | `POST /api/workbooks/:id/move` | `{ folder }` | `{ folder }`. Moves the workbook. A missing folder on the path is created. 409 when it is already there. |
 | `POST /api/folders` | `{ path }` | 201 and `{ path }`. Creates the folder and its missing parents. 409 when it exists. |
-| `POST /api/folders/move` | `{ from, to }` | `{ path }`. Renames or moves a folder. `to` is the whole new path. 409 when `to` exists. 400 when `to` is inside `from`. |
-| `POST /api/folders/delete` | `{ path }` | 204. 409 when the folder is not empty. |
+| `POST /api/folders/move` | `{ from, to }` | `{ path }`. Renames or moves a folder. `to` is the whole new path, and its missing parents are created. 409 when `to` exists. 400 when `to` is `from` or inside it, or when the move would nest folders more than 8 levels deep. |
+| `POST /api/folders/delete` | `{ path }` | 204. 409 when the folder is not empty. A file that the operating system adds on its own, such as `.DS_Store`, does not count. |
 | `GET /api/events` | | A Server-Sent Events stream of `library` events. |
 | `GET /api/workbooks/:id` | | The full `Workbook`, bodies included. |
 | `DELETE /api/workbooks/:id` | | 204. The folder moves to `trash/`. |

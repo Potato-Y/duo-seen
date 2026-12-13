@@ -11,7 +11,8 @@ It runs on your own PC and stores each workbook as plain files, so you can read 
 - An info area at the top of each workbook holds its goal or notes, in Markdown.
 - An agent must give a reason for every edit. The timeline shows who changed what and why.
 - You can restore the workbook to any earlier revision. A restore is itself an entry in the timeline, so nothing is lost.
-- A workbook exports to XLSX or CSV.
+- Workbooks live in folders. A tree beside the open workbook lets you move between them.
+- A workbook exports to XLSX or CSV, and to HTML with the row bodies: one file, or a zip of small pages that an AI agent can read one at a time.
 
 ## Run it
 
@@ -61,7 +62,7 @@ Then ask your agent something like: "Create a duo-seen workbook that compares th
 
 ## Your data
 
-Each workbook is a folder under `~/duo-seen/workbooks/`.
+Each workbook is a directory under `~/duo-seen/workbooks/`. The folders that you make in the app are directories there too, so the tree on disk is the tree in the app.
 
 | File | Contents |
 | --- | --- |

@@ -9,6 +9,7 @@
 | 용어 | 의미 |
 | --- | --- |
 | workbook | 하나의 문서 단위입니다. 제목, 상단 정보 영역(`info`, Markdown), 여러 sheet를 포함합니다. |
+| folder | workbook을 정리하는 단위입니다. data 폴더 안의 실제 directory이며, workbook을 옮겨도 id와 변경 로그는 바뀌지 않습니다. |
 | sheet | 표 하나입니다. column 목록과 row 목록을 가집니다. |
 | column | 이름과 type을 가집니다. type은 `text`, `number`, `checkbox`, `date`, `select`, `multi_select`, `url` 중 하나입니다. |
 | row | 표의 한 행입니다. 선택 사항으로 body를 가질 수 있습니다. |

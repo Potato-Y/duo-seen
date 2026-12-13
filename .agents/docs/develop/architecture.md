@@ -27,6 +27,7 @@ Change    { rev, ts, actor, reason, ops[], names, restore? }
 - `rev` is the number of changes applied. Every write adds one.
 - Ids are short and never reused: `s1` for a sheet, `c1` for a column, `r1` for a row, `o1` for a select option. `next` holds the counters.
 - The first column of a sheet is its title column. Its value is the display name of a row.
+- A workbook sits in a folder. A folder is a directory under `workbooks/`, and its path is not part of the workbook's state or history (ADR 0013).
 
 ## The path of a write
 
@@ -53,4 +54,4 @@ A read uses the state in memory. It does not touch the disk or the queue.
 
 ## What v1 does not have
 
-Formulas, row and column reordering, manual sort order, single-change undo, a read-only view of an old revision, import from CSV or XLSX, guest links, and a stdio MCP transport. Each is possible without a format change.
+Formulas, row and column reordering, manual sort order, single-change undo, a read-only view of an old revision, import from CSV or XLSX, guest links, a stdio MCP transport, and moving workbooks through MCP. Each is possible without a format change.
