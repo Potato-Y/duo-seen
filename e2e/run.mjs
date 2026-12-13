@@ -651,6 +651,101 @@ try {
 		(await gone("nav", "보관")) && !(await libraryNow()).folders.includes("보관"),
 	);
 
+	// Reorder: the person moves columns and sheets with the menu and by drag, on a workbook of
+	// its own, so the checks above keep their column order.
+	const reorderCreated = await call("create_workbook", {
+		title: "순서 바꾸기",
+		sheets: [
+			{
+				name: "가",
+				columns: ["A", "B", "C"].map((name) => ({ name, type: "text" })),
+			},
+			{ name: "나" },
+			{ name: "다" },
+		],
+		reason: "순서 바꾸기 확인용 workbook 생성",
+	});
+	const reorderId = /workbook (\S+)/.exec(reorderCreated)?.[1];
+	await page.goto(`${base}/w/${encodeURIComponent(reorderId)}`);
+	const COLUMN_HEADERS = ".rdg [role=columnheader]";
+	const inOrder = (selector, expected) =>
+		page
+			.waitForFunction(
+				(s, e) =>
+					[...document.querySelectorAll(s)]
+						.map((el) => el.textContent.trim())
+						.filter((text) => text !== "")
+						.join(",") === e,
+				{ timeout: 6000, polling: 100 },
+				selector,
+				expected,
+			)
+			.then(
+				() => true,
+				() => false,
+			);
+	// A mouse drag in headless Firefox fires dragstart but never drop, so the page gets the drag
+	// events from a script. The pauses let React render the drop targets between the events.
+	const dragOnto = async (selector, from, to) => {
+		for (const type of ["dragstart", "dragenter", "dragover", "drop", "dragend"]) {
+			await page.evaluate(
+				(s, f, t, event) => {
+					const find = (text) =>
+						[...document.querySelectorAll(s)].find((el) => el.textContent.trim() === text);
+					window.e2eDrag ??= new DataTransfer();
+					const target = ["dragstart", "dragend"].includes(event) ? find(f) : find(t);
+					target.dispatchEvent(
+						new DragEvent(event, {
+							bubbles: true,
+							cancelable: true,
+							dataTransfer: window.e2eDrag,
+						}),
+					);
+					if (event === "dragend") window.e2eDrag = undefined;
+				},
+				selector,
+				from,
+				to,
+				type,
+			);
+			await sleep(50);
+		}
+	};
+	check("the reorder workbook shows its columns in order", await inOrder(COLUMN_HEADERS, "A,B,C"));
+
+	await page.click('button[aria-label="\\"B\\" 열 옵션"]');
+	await clickMenuItem(/왼쪽으로 이동/);
+	check(
+		"moving a column left from its menu changes the header order and reaches the timeline",
+		(await inOrder(COLUMN_HEADERS, "B,A,C")) &&
+			(await has("aside ol > li:first-child", '"B" 열의 순서를 바꿨습니다')),
+	);
+	await page.click('button[aria-label="\\"B\\" 열 옵션"]');
+	await sleep(300);
+	const edge = await page.$$eval("[role=menuitem]", (items) =>
+		items
+			.filter((item) => item.textContent.includes("이동"))
+			.map((item) => `${item.textContent}:${item.hasAttribute("data-disabled")}`),
+	);
+	check(
+		"the first column cannot move further left",
+		edge.join(",") === "왼쪽으로 이동:true,오른쪽으로 이동:false",
+		edge.join(","),
+	);
+	await page.keyboard.press("Escape");
+
+	await dragOnto(COLUMN_HEADERS, "A", "C");
+	check(
+		"a column dragged onto a column to its right lands after it",
+		(await inOrder(COLUMN_HEADERS, "B,C,A")) &&
+			(await has("aside ol > li:first-child", '"A" 열의 순서를 바꿨습니다')),
+	);
+	await dragOnto(COLUMN_HEADERS, "A", "B");
+	check(
+		"a column dragged onto the first column takes the first place",
+		await inOrder(COLUMN_HEADERS, "A,B,C"),
+	);
+
 	await page.setViewport({ width: 1000, height: 800 });
 	await sleep(400);
 	const narrow = await page.evaluate(() => {

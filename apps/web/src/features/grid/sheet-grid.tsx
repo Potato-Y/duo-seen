@@ -8,9 +8,10 @@ import {
 	type Sheet,
 } from "@duo-seen/core";
 import { Maximize2, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { DataGrid, type Column as GridColumn } from "react-data-grid";
 import { m } from "../../shared/messages.ts";
+import { moveAfter } from "../../shared/move.ts";
 import { BUTTON_GHOST } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
@@ -46,6 +47,15 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 	const [columnDialog, setColumnDialog] = useState<ColumnDialog>(null);
 	const [deleting, setDeleting] = useState<Row | null>(null);
 	const rows = useMemo(() => sheet.rows.map((row): GridRow => ({ row })), [sheet.rows]);
+	const moveColumn = useCallback(
+		(columnId: ColumnId, target: ColumnId) => {
+			const ids = sheet.columns.map((column) => column.id);
+			const after = moveAfter(ids, columnId, target);
+			if (after !== undefined)
+				void write([{ op: "column.move", sheetId: sheet.id, columnId, after }]);
+		},
+		[sheet, write],
+	);
 
 	const columns = useMemo((): GridColumn<GridRow>[] => {
 		const writeCell = (rowId: RowId, columnId: ColumnId, input: CellInput) =>
@@ -82,13 +92,22 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 				},
 			},
 			...sheet.columns.map(
-				(column): GridColumn<GridRow> => ({
+				(column, index): GridColumn<GridRow> => ({
 					key: column.id,
 					name: column.name,
 					width: widths[column.id] ?? DEFAULT_WIDTH,
 					minWidth: 60,
 					resizable: true,
-					renderHeaderCell: () => <ColumnHeader column={column} onOpen={setColumnDialog} />,
+					draggable: true,
+					renderHeaderCell: () => (
+						<ColumnHeader
+							column={column}
+							left={sheet.columns[index - 1]?.id}
+							right={sheet.columns[index + 1]?.id}
+							onOpen={setColumnDialog}
+							onMove={(target) => moveColumn(column.id, target)}
+						/>
+					),
 					renderCell: ({ row, tabIndex }) => (
 						<CellView
 							column={column}
@@ -117,7 +136,7 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 				}),
 			),
 		];
-	}, [sheet, widths, flashes, write, onOpenRow]);
+	}, [sheet, widths, flashes, write, onOpenRow, moveColumn]);
 
 	const dialogColumn = columnDialog?.column;
 	return (
@@ -164,6 +183,11 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 					onColumnResize={(column, width) => {
 						const columnId = ColumnIdSchema.safeParse(column.key);
 						if (columnId.success) setWidth(columnId.data, width);
+					}}
+					onColumnsReorder={(sourceKey, targetKey) => {
+						const source = ColumnIdSchema.safeParse(sourceKey);
+						const target = ColumnIdSchema.safeParse(targetKey);
+						if (source.success && target.success) moveColumn(source.data, target.data);
 					}}
 					renderers={{
 						noRowsFallback: (

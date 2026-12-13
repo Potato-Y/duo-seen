@@ -128,6 +128,8 @@ const en = {
 	deleteRowBody: "Its cells and body are removed. You can restore them from the timeline.",
 	columnOptions: (name: string) => `Options for the column "${name}"`,
 	renameColumn: "Rename",
+	moveLeft: "Move left",
+	moveRight: "Move right",
 	changeType: "Change type",
 	changeTypeTitle: (name: string, type: string) => `Change "${name}" to ${type}?`,
 	changeTypeBody:
@@ -327,6 +329,8 @@ const ko: Messages = {
 	deleteRowBody: "셀과 본문이 삭제됩니다. 타임라인에서 복원할 수 있습니다.",
 	columnOptions: (name) => `"${name}" 열 옵션`,
 	renameColumn: "이름 바꾸기",
+	moveLeft: "왼쪽으로 이동",
+	moveRight: "오른쪽으로 이동",
 	changeType: "유형 바꾸기",
 	changeTypeTitle: (name, type) => `"${name}" 열을 ${type} 유형으로 바꿀까요?`,
 	changeTypeBody:
