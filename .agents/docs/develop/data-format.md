@@ -24,7 +24,7 @@ A workbook id is the name of its directory and is unique in the whole tree. Movi
 | Path | Written | Contents |
 | --- | --- | --- |
 | `changes.jsonl` | appended | The source of truth. One change per line. |
-| `README.md` | generated | A fixed text that explains this folder to a reader without the app. |
+| `README.md` | generated | The title of the workbook as its first line, then a fixed text that explains this folder to a reader without the app. |
 | `workbook.json` | generated | The manifest: `format`, `id`, `title`, `rev`, `createdAt`, `updatedAt`, and per sheet its `id`, `name`, `file`, `rows`, and `columns`. |
 | `info.md` | generated | The info area as Markdown. |
 | `sheets/<sheet-id>-<slug>.csv` | generated | One sheet. |

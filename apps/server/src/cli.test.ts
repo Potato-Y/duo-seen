@@ -468,6 +468,17 @@ describe("responses", () => {
 		);
 		expect(snapshot).toBe(`${BOM}_id,Name\r\nr1,=HYPERLINK(1)\r\n`);
 	});
+
+	it("the README of a workbook directory starts with the title, and follows a rename", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const readme = () => readFile(join(dataDir, "workbooks", id, "README.md"), "utf8");
+		expect((await readme()).split("\n")[0]).toBe("# Competitors");
+		const inputs = [{ op: "workbook.update", title: "배터리\n조사" }];
+		expect((await api(server, `/api/workbooks/${id}/changes`, { inputs })).status).toBe(200);
+		// A line break in a title would end the heading early.
+		expect((await readme()).split("\n")[0]).toBe("# 배터리 조사");
+	});
 });
 
 /** A GET with a `Host` header of our choosing, which `fetch` does not allow. */

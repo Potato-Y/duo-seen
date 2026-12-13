@@ -5,7 +5,8 @@ import { FORMAT_VERSION, type Sheet, sheetToCsv, slugify, type Workbook } from "
 // The generated files of a workbook folder (data-format.md). The server writes them and never
 // reads them back. `changes.jsonl` is not touched here.
 
-const README = `# duo-seen workbook
+/** The first line names the workbook. Its directory does not: that is a random id (ADR 0015). */
+const readme = (title: string) => `# ${title.replace(/\s+/g, " ")}
 
 This folder is one workbook of duo-seen.
 
@@ -71,7 +72,7 @@ export async function syncSnapshot(
 	previous: Workbook | undefined,
 ): Promise<void> {
 	await mkdir(join(dir, "sheets"), { recursive: true });
-	await writeAtomic(join(dir, "README.md"), README);
+	await writeAtomic(join(dir, "README.md"), readme(state.title));
 	await writeAtomic(join(dir, "workbook.json"), manifest(state));
 	await writeAtomic(join(dir, "info.md"), state.info);
 
