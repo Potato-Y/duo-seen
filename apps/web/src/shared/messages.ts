@@ -16,9 +16,11 @@ export const KO_SUMMARY: SummaryMessages = {
 	sheetAdded: (sheet) => `"${sheet}" 시트를 추가했습니다`,
 	sheetRenamed: (from, to) => `시트 이름 변경: "${from}" → "${to}"`,
 	sheetDeleted: (sheet) => `"${sheet}" 시트를 삭제했습니다`,
+	sheetMoved: (sheet) => `"${sheet}" 시트의 순서를 바꿨습니다`,
 	columnAdded: (sheet, column) => `${sheet}: "${column}" 열을 추가했습니다`,
 	columnChanged: (sheet, column) => `${sheet}: "${column}" 열을 변경했습니다`,
 	columnDeleted: (sheet, column) => `${sheet}: "${column}" 열을 삭제했습니다`,
+	columnMoved: (sheet, column) => `${sheet}: "${column}" 열의 순서를 바꿨습니다`,
 	rowsAdded: (sheet, rows) =>
 		rows.length === 1
 			? `${sheet}: "${rows[0]}" 행을 추가했습니다`

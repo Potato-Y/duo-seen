@@ -623,6 +623,54 @@ describe("MCP tools", () => {
 		await client.close();
 	});
 
+	it("move a column and a sheet, and the order shows in reads and in the CSV on disk", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const edit = (actions: unknown[]) =>
+			tool(client, "edit_workbook", {
+				workbook: id,
+				reason: "Put the columns in reading order",
+				actions,
+			});
+		await edit([
+			{ action: "add_column", sheet: "Sheet 1", name: "Country", type: "text" },
+			{ action: "add_column", sheet: "Sheet 1", name: "Revenue", type: "number" },
+			{ action: "add_sheet", name: "Notes" },
+		]);
+		await tool(client, "write_rows", {
+			workbook: id,
+			sheet: "Sheet 1",
+			rows: [{ cells: { Name: "LG", Country: "KR", Revenue: 33.7 } }],
+			reason: "Add a row",
+		});
+
+		const moved = await edit([
+			{ action: "move_column", sheet: "Sheet 1", column: "Revenue", after: "Name" },
+			{ action: "move_column", sheet: "Sheet 1", column: "Country", after: null },
+			{ action: "move_sheet", sheet: "Notes", after: null },
+		]);
+		expect(moved.isError).toBe(false);
+		const rows = await tool(client, "read_rows", { workbook: id, sheet: "Sheet 1" });
+		expect(rows.text.split("\r\n").slice(0, 2)).toEqual([
+			"_id,_body,Country,Name,Revenue",
+			"r1,,KR,LG,33.7",
+		]);
+		const state = await getWorkbook(server, id);
+		expect(state.sheets.map((sheet) => sheet.name)).toEqual(["Notes", "Sheet 1"]);
+		const csv = await readFile(join(dataDir, "workbooks", id, "sheets", "s1-sheet-1.csv"), "utf8");
+		expect(csv).toBe(`${BOM}_id,Country,Name,Revenue\r\nr1,KR,LG,33.7\r\n`);
+		const changes = await tool(client, "get_changes", { workbook: id, since_rev: 3 });
+		expect(changes.text).toContain('Sheet 1: moved the column "Revenue"');
+		expect(changes.text).toContain('Moved the sheet "Notes"');
+
+		const unknown = await edit([
+			{ action: "move_column", sheet: "Sheet 1", column: "Name", after: "Nope" },
+		]);
+		expect(unknown.isError).toBe(true);
+		await client.close();
+	});
+
 	it("rename a select option without clearing the cells that hold it", async () => {
 		const server = await start();
 		const id = await createWorkbook(server);

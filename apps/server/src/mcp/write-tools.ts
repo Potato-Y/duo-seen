@@ -59,6 +59,17 @@ const Action = z.discriminatedUnion("action", [
 			.describe("Old option name to new name. Cells keep the option."),
 	}),
 	z.object({ action: z.literal("delete_column"), sheet: z.string(), column: z.string() }),
+	z.object({
+		action: z.literal("move_sheet"),
+		sheet: z.string(),
+		after: z.string().nullable().describe("Sheet to follow. null: first."),
+	}),
+	z.object({
+		action: z.literal("move_column"),
+		sheet: z.string(),
+		column: z.string(),
+		after: z.string().nullable().describe("Column name to follow. null: first."),
+	}),
 ]);
 type Action = z.infer<typeof Action>;
 
@@ -136,6 +147,21 @@ function inputOf(state: Workbook, action: Action): OpInput {
 				op: "column.delete",
 				sheetId: sheet.id,
 				columnId: columnOf(sheet, action.column).id,
+			};
+		}
+		case "move_sheet":
+			return {
+				op: "sheet.move",
+				sheetId: sheetOf(state, action.sheet).id,
+				after: action.after === null ? null : sheetOf(state, action.after).id,
+			};
+		case "move_column": {
+			const sheet = sheetOf(state, action.sheet);
+			return {
+				op: "column.move",
+				sheetId: sheet.id,
+				columnId: columnOf(sheet, action.column).id,
+				after: action.after === null ? null : columnOf(sheet, action.after).id,
 			};
 		}
 		default: {
@@ -221,7 +247,7 @@ export function registerWriteTools(
 		"edit_workbook",
 		{
 			description:
-				"Change the structure of a workbook in one change: title, info, sheets, and columns. Each action has an `action` field. Returns the new rev and the ids that were created.",
+				"Change the structure of a workbook in one change: title, info, sheets, columns, and their order. Each action has an `action` field. Returns the new rev and the ids that were created.",
 			inputSchema: z.object({
 				workbook: z.string(),
 				actions: z.array(Action).min(1),
