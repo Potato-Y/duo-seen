@@ -86,6 +86,10 @@ async function run(action: () => Promise<unknown>): Promise<boolean> {
 
 const ROW = "group flex items-center gap-0.5 rounded-md pr-0.5 text-sm";
 const DROP_MARK = "bg-blue-100 text-blue-900 ring-2 ring-inset ring-blue-400";
+// The mark of the top level lies over the rows. As a background of the tree it was under them,
+// and a row with a background of its own, such as the open workbook, cut the ring.
+const ROOT_DROP_MARK =
+	"after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:bg-blue-500/10 after:ring-2 after:ring-inset after:ring-blue-400";
 const ROW_MENU =
 	"size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
@@ -350,7 +354,7 @@ export function LibraryTree({ currentId }: { currentId?: WorkbookId }) {
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: a drop target only. The menu's "move to" is the keyboard way.
 		<div
-			className={`flex min-h-full flex-col gap-1 rounded-md ${over === ROOT_FOLDER ? "bg-blue-50 ring-2 ring-inset ring-blue-400" : ""}`}
+			className={`relative flex min-h-full flex-col gap-1 rounded-md ${over === ROOT_FOLDER ? ROOT_DROP_MARK : ""}`}
 			{...dropInto(ROOT_FOLDER)}
 			onDragLeave={(event) => {
 				const to = event.relatedTarget;
