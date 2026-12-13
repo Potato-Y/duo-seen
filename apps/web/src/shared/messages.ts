@@ -134,6 +134,9 @@ const en = {
 	renameColumn: "Rename",
 	moveLeft: "Move left",
 	moveRight: "Move right",
+	moveUp: "Move up",
+	moveDown: "Move down",
+	dragRow: "Drag to move the row",
 	changeType: "Change type",
 	changeTypeTitle: (name: string, type: string) => `Change "${name}" to ${type}?`,
 	changeTypeBody:
@@ -335,6 +338,9 @@ const ko: Messages = {
 	renameColumn: "이름 바꾸기",
 	moveLeft: "왼쪽으로 이동",
 	moveRight: "오른쪽으로 이동",
+	moveUp: "위로 이동",
+	moveDown: "아래로 이동",
+	dragRow: "끌어서 행 이동",
 	changeType: "유형 바꾸기",
 	changeTypeTitle: (name, type) => `"${name}" 열을 ${type} 유형으로 바꿀까요?`,
 	changeTypeBody:

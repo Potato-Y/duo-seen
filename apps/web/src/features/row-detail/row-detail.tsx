@@ -1,7 +1,8 @@
 import { findRow, findSheet, type RowId, rowLabel, type SheetId } from "@duo-seen/core";
-import { ArrowLeft, Expand, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Expand, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { m } from "../../shared/messages.ts";
+import { moveAfter } from "../../shared/move.ts";
 import { Link, rowPath } from "../../shared/navigation.tsx";
 import { FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
@@ -19,6 +20,13 @@ export function RowDetail({ sheetId, rowId, onBack }: RowDetailProps) {
 	const [deleting, setDeleting] = useState(false);
 	const sheet = findSheet(workbook, sheetId);
 	const row = sheet === undefined ? undefined : findRow(sheet, rowId);
+	const ids = sheet?.rows.map((each) => each.id) ?? [];
+	const above = ids[ids.indexOf(rowId) - 1];
+	const below = ids[ids.indexOf(rowId) + 1];
+	const moveRow = (target: RowId) => {
+		const after = moveAfter(ids, rowId, target);
+		if (after !== undefined) void write([{ op: "row.move", sheetId, rowId, after }]);
+	};
 
 	const header = (title: string, exists: boolean) => (
 		<div className="flex h-11 shrink-0 items-center gap-1 border-b border-neutral-200 px-2">
@@ -35,6 +43,24 @@ export function RowDetail({ sheetId, rowId, onBack }: RowDetailProps) {
 				>
 					<Expand size={14} />
 				</Link>
+			)}
+			{exists && (
+				<IconButton
+					label={m.moveUp}
+					disabled={above === undefined}
+					onClick={() => above !== undefined && moveRow(above)}
+				>
+					<ArrowUp size={14} />
+				</IconButton>
+			)}
+			{exists && (
+				<IconButton
+					label={m.moveDown}
+					disabled={below === undefined}
+					onClick={() => below !== undefined && moveRow(below)}
+				>
+					<ArrowDown size={14} />
+				</IconButton>
 			)}
 			{exists && (
 				<IconButton label={m.deleteRow} onClick={() => setDeleting(true)}>

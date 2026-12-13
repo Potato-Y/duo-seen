@@ -7,9 +7,9 @@ import {
 	rowLabel,
 	type Sheet,
 } from "@duo-seen/core";
-import { Maximize2, Plus, Trash2 } from "lucide-react";
+import { GripVertical, Maximize2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
-import { DataGrid, type Column as GridColumn } from "react-data-grid";
+import { DataGrid, type Column as GridColumn, Row as GridRowView } from "react-data-grid";
 import { m } from "../../shared/messages.ts";
 import { moveAfter } from "../../shared/move.ts";
 import { BUTTON_GHOST } from "../../shared/ui/classes.ts";
@@ -46,7 +46,10 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 	const [widths, setWidth] = useColumnWidths(workbook.id, sheet.id);
 	const [columnDialog, setColumnDialog] = useState<ColumnDialog>(null);
 	const [deleting, setDeleting] = useState<Row | null>(null);
+	const [dragged, setDragged] = useState<RowId | null>(null);
+	const [over, setOver] = useState<RowId | null>(null);
 	const rows = useMemo(() => sheet.rows.map((row): GridRow => ({ row })), [sheet.rows]);
+	const rowIds = useMemo(() => sheet.rows.map((row) => row.id), [sheet.rows]);
 	const moveColumn = useCallback(
 		(columnId: ColumnId, target: ColumnId) => {
 			const ids = sheet.columns.map((column) => column.id);
@@ -56,6 +59,14 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 		},
 		[sheet, write],
 	);
+	const moveRow = (rowId: RowId, target: RowId) => {
+		const after = moveAfter(rowIds, rowId, target);
+		if (after !== undefined) void write([{ op: "row.move", sheetId: sheet.id, rowId, after }]);
+	};
+	const endDrag = useCallback(() => {
+		setDragged(null);
+		setOver(null);
+	}, []);
 
 	const columns = useMemo((): GridColumn<GridRow>[] => {
 		const writeCell = (rowId: RowId, columnId: ColumnId, input: CellInput) =>
@@ -64,14 +75,30 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 			{
 				key: OPEN_COLUMN,
 				name: "",
-				width: 60,
-				minWidth: 60,
+				width: 80,
+				minWidth: 80,
 				frozen: true,
 				resizable: false,
 				renderCell: ({ row, tabIndex }) => {
 					const label = rowLabel(sheet, row.row);
 					return (
 						<span className="flex h-full items-center gap-0.5">
+							{/* The mouse path. The row panel moves a row by keyboard. */}
+							<span
+								draggable
+								title={m.dragRow}
+								aria-hidden
+								className="flex h-7 w-4 shrink-0 cursor-grab items-center justify-center text-neutral-400 opacity-0 group-hover/row:opacity-100"
+								onDragStart={(event) => {
+									event.dataTransfer.effectAllowed = "move";
+									// Firefox starts a drag only when it carries data.
+									event.dataTransfer.setData("text/plain", label);
+									setDragged(row.row.id);
+								}}
+								onDragEnd={endDrag}
+							>
+								<GripVertical size={14} />
+							</span>
 							<IconButton
 								label={m.openRow(label)}
 								tabIndex={tabIndex}
@@ -136,7 +163,7 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 				}),
 			),
 		];
-	}, [sheet, widths, flashes, write, onOpenRow, moveColumn]);
+	}, [sheet, widths, flashes, write, onOpenRow, moveColumn, endDrag]);
 
 	const dialogColumn = columnDialog?.column;
 	return (
@@ -171,7 +198,14 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 					rows={rows}
 					rowHeight={ROW_HEIGHT}
 					headerRowHeight={ROW_HEIGHT}
-					rowClass={() => "group/row"}
+					rowClass={({ row }) => {
+						if (dragged === null || row.id !== over)
+							return row.id === dragged ? "group/row opacity-50" : "group/row";
+						// The dragged row takes this place: after this row from above, before it from below.
+						return rowIds.indexOf(dragged) < rowIds.indexOf(row.id)
+							? "group/row *:shadow-[inset_0_-2px_0_var(--color-blue-500)]"
+							: "group/row *:shadow-[inset_0_2px_0_var(--color-blue-500)]";
+					}}
 					getRowKey={(row) => row.row.id}
 					onRowsChange={(changed, { indexes }) => {
 						for (const index of indexes) {
@@ -201,6 +235,32 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 						noRowsFallback: (
 							<p className="col-span-full px-4 py-6 text-center text-neutral-400">{m.noRows}</p>
 						),
+						// Drop handlers only during a row drag, so the memoized rows stay unchanged otherwise.
+						renderRow: (key, props) => {
+							const target = props.row.row.id;
+							if (dragged === null || dragged === target)
+								return <GridRowView key={key} {...props} />;
+							return (
+								<GridRowView
+									key={key}
+									{...props}
+									onDragOver={(event) => {
+										event.preventDefault();
+										setOver(target);
+									}}
+									onDragLeave={(event) => {
+										const to = event.relatedTarget;
+										if (!(to instanceof Node && event.currentTarget.contains(to)))
+											setOver((current) => (current === target ? null : current));
+									}}
+									onDrop={(event) => {
+										event.preventDefault();
+										moveRow(dragged, target);
+										endDrag();
+									}}
+								/>
+							);
+						},
 					}}
 				/>
 			)}

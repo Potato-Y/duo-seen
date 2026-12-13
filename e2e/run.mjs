@@ -687,14 +687,16 @@ try {
 			);
 	// A mouse drag in headless Firefox fires dragstart but never drop, so the page gets the drag
 	// events from a script. The pauses let React render the drop targets between the events.
-	const dragOnto = async (selector, from, to) => {
+	// `handle`, when given, is the part of the source's grid row that starts the drag.
+	const dragOnto = async (selector, from, to, handle = "") => {
 		for (const type of ["dragstart", "dragenter", "dragover", "drop", "dragend"]) {
 			await page.evaluate(
-				(s, f, t, event) => {
+				(s, f, t, event, h) => {
 					const find = (text) =>
 						[...document.querySelectorAll(s)].find((el) => el.textContent.trim() === text);
 					window.e2eDrag ??= new DataTransfer();
-					const target = ["dragstart", "dragend"].includes(event) ? find(f) : find(t);
+					const source = h === "" ? find(f) : find(f).closest("[role=row]").querySelector(h);
+					const target = ["dragstart", "dragend"].includes(event) ? source : find(t);
 					target.dispatchEvent(
 						new DragEvent(event, {
 							bubbles: true,
@@ -708,6 +710,7 @@ try {
 				from,
 				to,
 				type,
+				handle,
 			);
 			await sleep(50);
 		}
@@ -767,6 +770,14 @@ try {
 		"a sheet tab dragged onto the first tab takes the first place",
 		await inOrder(SHEET_TABS, "가,다,나"),
 	);
+
+	// Rows: the person moves rows with the row panel by keyboard, and with the grid handle.
+	await call("write_rows", {
+		workbook: reorderId,
+		sheet: "가",
+		reason: "행 순서 확인용 행 추가",
+		rows: ["일", "이", "삼"].map((name) => ({ cells: { A: name } })),
+	});
 	await clickText(`${SHEET_TABS} > button`, "가");
 	const columnDragData = await page.evaluate(() => {
 		const header = [...document.querySelectorAll(".rdg [role=columnheader]")].find(
@@ -784,6 +795,141 @@ try {
 		columnDragData === "B",
 		columnDragData,
 	);
+
+	const ROW_TITLES = '.rdg-row [aria-colindex="2"]';
+	const ROW_HANDLE = "[draggable=true]";
+	const MOVE_UP = 'aside button[aria-label="위로 이동"]';
+	const MOVE_DOWN = 'aside button[aria-label="아래로 이동"]';
+	const revOf = async (workbook) =>
+		(await fetch(`${base}/api/workbooks/${encodeURIComponent(workbook)}`).then((r) => r.json()))
+			.rev;
+	check("the reorder sheet shows its rows in order", await inOrder(ROW_TITLES, "일,이,삼"));
+	await page.focus('button[aria-label="\\"일\\" 열기"]');
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(MOVE_DOWN);
+	const rowEdge = [
+		await page.$eval(MOVE_UP, (el) => el.disabled),
+		await page.$eval(MOVE_DOWN, (el) => el.disabled),
+	];
+	check(
+		"the first row cannot move further up",
+		rowEdge.join(",") === "true,false",
+		rowEdge.join(","),
+	);
+	await page.focus(MOVE_DOWN);
+	await page.keyboard.press("Enter");
+	check(
+		"moving a row down by keyboard in the row panel changes the row order",
+		await inOrder(ROW_TITLES, "이,일,삼"),
+	);
+	await page.focus(MOVE_UP);
+	await page.keyboard.press("Enter");
+	check(
+		"moving a row up by keyboard in the row panel changes the row order",
+		await inOrder(ROW_TITLES, "일,이,삼"),
+	);
+	await page.click('aside button[aria-label="타임라인으로 돌아가기"]');
+	check(
+		"a row move reaches the timeline",
+		await has("aside ol > li:first-child", '"일" 행의 순서를 바꿨습니다'),
+	);
+
+	await dragOnto(ROW_TITLES, "일", "삼", ROW_HANDLE);
+	check("a row dragged onto a row below it lands after it", await inOrder(ROW_TITLES, "이,삼,일"));
+	await dragOnto(ROW_TITLES, "삼", "이", ROW_HANDLE);
+	check("a row dragged onto a row above it lands before it", await inOrder(ROW_TITLES, "삼,이,일"));
+	const revBefore = await revOf(reorderId);
+	await dragOnto(ROW_TITLES, "이", "이", ROW_HANDLE);
+	await sleep(300);
+	const revAfter = await revOf(reorderId);
+	check(
+		"a row dropped on itself sends nothing",
+		revAfter === revBefore,
+		`${revBefore} → ${revAfter}`,
+	);
+	// The last cell of each CSV line of a `read_rows` result.
+	const readOrder = async (args) =>
+		(await call("read_rows", args))
+			.split(/\r?\n/)
+			.flatMap((line) => /^r\d+,[^,]*,(.+)$/.exec(line)?.[1] ?? [])
+			.join(",");
+	const agentOrder = await readOrder({ workbook: reorderId, sheet: "가", columns: ["A"] });
+	check(
+		"an agent reads the rows in the order the person gave them",
+		agentOrder === "삼,이,일",
+		agentOrder,
+	);
+
+	// A large sheet: the grid draws only the visible rows, so the target row is not drawn when
+	// the drag starts. The grid keeps the row of its active cell, which the handle press makes.
+	const bigCreated = await call("create_workbook", {
+		title: "많은 행",
+		sheets: [{ name: "목록", columns: [{ name: "이름", type: "text" }] }],
+		reason: "많은 행에서 순서 바꾸기 확인용 workbook 생성",
+	});
+	const bigId = /workbook (\S+)/.exec(bigCreated)?.[1];
+	await call("write_rows", {
+		workbook: bigId,
+		sheet: "목록",
+		reason: "행 300개 추가",
+		rows: Array.from({ length: 300 }, (_, n) => ({ cells: { 이름: `행 ${n + 1}` } })),
+	});
+	await page.goto(`${base}/w/${encodeURIComponent(bigId)}`);
+	await has(ROW_TITLES, "행 1");
+	// The handle is pressed first, as a mouse does: the grid keeps the row of its active cell drawn.
+	const bigDrag = async (from, to, scrollTop) => {
+		const handle = await page.evaluateHandle(
+			(s, h, f) =>
+				[...document.querySelectorAll(s)]
+					.find((el) => el.textContent.trim() === f)
+					.closest("[role=row]")
+					.querySelector(h),
+			ROW_TITLES,
+			ROW_HANDLE,
+			from,
+		);
+		const fire = (element, type) =>
+			element.evaluate((el, event) => {
+				window.e2eDrag ??= new DataTransfer();
+				el.dispatchEvent(
+					new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer: window.e2eDrag }),
+				);
+			}, type);
+		await handle.asElement().click();
+		await fire(handle, "dragstart");
+		await sleep(50);
+		await page.$eval(".rdg", (grid, top) => grid.scrollTo(0, top), scrollTop);
+		if (to !== undefined && (await has(ROW_TITLES, to))) {
+			const target = await page.evaluateHandle(
+				(s, t) => [...document.querySelectorAll(s)].find((el) => el.textContent.trim() === t),
+				ROW_TITLES,
+				to,
+			);
+			for (const type of ["dragenter", "dragover", "drop"]) {
+				await fire(target, type);
+				await sleep(50);
+			}
+		}
+		await fire(handle, "dragend");
+		await page.evaluate(() => {
+			window.e2eDrag = undefined;
+		});
+		await sleep(50);
+	};
+	await bigDrag("행 1", "행 300", 1e6);
+	const bigTail = await readOrder({ workbook: bigId, sheet: "목록", offset: 298 });
+	check(
+		"in a sheet of 300 rows, the first row dragged onto the last lands last",
+		bigTail === "행 300,행 1",
+		bigTail,
+	);
+	await bigDrag("행 1", undefined, 0);
+	await page.$eval(".rdg", (grid) => grid.scrollTo(0, 1e6));
+	await has(ROW_TITLES, "행 1");
+	const stillDragging = await page.$$eval(".rdg-row", (rows) =>
+		rows.some((row) => row.className.includes("opacity-50")),
+	);
+	check("a row drag that ends after its row scrolled out of view leaves no mark", !stillDragging);
 
 	await page.setViewport({ width: 1000, height: 800 });
 	await sleep(400);

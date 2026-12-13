@@ -1,6 +1,7 @@
 /**
- * The `after` of a `sheet.move` or `column.move` that puts `source` in the place of `target`.
- * A source from the left of the target lands after it, a source from the right lands before it.
+ * The `after` of a `sheet.move`, `column.move`, or `row.move` that puts `source` in the place of
+ * `target`. A source from before the target (left, or above) lands after it, a source from after
+ * it lands before it.
  * `undefined` when the source is the target or either is missing: there is nothing to send.
  */
 export function moveAfter<Id extends string>(
