@@ -473,6 +473,54 @@ try {
 		(await has("main h4", "LG에너지솔루션 요약")) && (await gone("main", "JSON에서 볼 제목")),
 	);
 
+	// The raw mode: JSON that is not a body cannot go to the editor, and valid JSON can be saved.
+	const typeJson = async (text) => {
+		await page.click('main textarea[aria-label="본문 JSON"]');
+		await page.keyboard.down("Control");
+		await page.keyboard.press("a");
+		await page.keyboard.up("Control");
+		await page.keyboard.press("Backspace");
+		await page.keyboard.type(text);
+	};
+	await clickText("main button", "본문 편집");
+	await clickText("main button", "JSON");
+	await page.waitForSelector('main textarea[aria-label="본문 JSON"]');
+	await typeJson('{"root":"a","elements":{"a":{"type":"Stack","props":{},"children":["a"]}}}');
+	await clickText("main button", "편집기");
+	check(
+		"JSON whose elements form a cycle stays in the raw mode with a message",
+		(await page.waitForSelector("main [role=alert]", { timeout: 3000 }).then(
+			() => true,
+			() => false,
+		)) && (await page.$('main textarea[aria-label="본문 JSON"]')) !== null,
+	);
+	await typeJson("{ not json");
+	await clickText("main button", "저장");
+	check(
+		"JSON that does not parse is not saved",
+		(await has("main [role=alert]", "")) &&
+			(await page.$('main textarea[aria-label="본문 JSON"]')) !== null,
+	);
+	await typeJson(
+		'{"root":"t","elements":{"t":{"type":"Text","props":{"text":"raw 방식으로 저장한 문단"}}}}',
+	);
+	await clickText("main button", "저장");
+	check(
+		"a body saved from the raw mode is rendered",
+		await has("main p", "raw 방식으로 저장한 문단"),
+	);
+	await call("write_body", {
+		workbook: id,
+		sheet: "제조사",
+		row_id: rowId,
+		body: BODY,
+		reason: "본문을 원래대로 복구",
+	});
+	check(
+		"the page shows the body that the agent wrote back",
+		await has("main h4", "LG에너지솔루션 요약"),
+	);
+
 	await page.goto(`${base}/w/${encodeURIComponent(id)}/r/${rowSheetId}/r3`);
 	check("a row page opened by its address shows the row", await has("main h1", "파나소닉"));
 	await call("delete_rows", {
@@ -527,6 +575,67 @@ try {
 		"the listing has the folders and the folder of each workbook",
 		library.folders.includes("연구/배터리") &&
 			library.workbooks.some((w) => w.title === "폴더 안의 조사" && w.folder === "연구/배터리"),
+	);
+
+	// The person manages folders in the page: create, a refused name, a workbook inside, move,
+	// rename, and delete.
+	const dialogInput = () => page.waitForSelector("[role=dialog] input");
+	const folderMenu = async (name, item) => {
+		await page.click(`nav button[aria-label="\\"${name}\\" 폴더 옵션"]`);
+		await clickMenuItem(item);
+	};
+	const libraryNow = () => fetch(`${base}/api/workbooks`).then((r) => r.json());
+	await page.click('nav button[aria-label="새 폴더"]');
+	await (await dialogInput()).type("a/b");
+	check(
+		"a folder name with a slash is refused in Korean before it is sent",
+		await has("[role=dialog]", "문자를 쓸 수 없습니다"),
+	);
+	await page.keyboard.down("Control");
+	await page.keyboard.press("a");
+	await page.keyboard.up("Control");
+	await page.keyboard.type("자료");
+	await page.keyboard.press("Enter");
+	check("a folder that the person creates appears in the sidebar", await has("nav", "자료"));
+
+	await folderMenu("자료", /이 폴더에 새 워크북/);
+	check(
+		"a workbook created from the folder menu opens",
+		await has("nav a[aria-current=page]", "제목 없는 워크북"),
+	);
+	const made = (await libraryNow()).workbooks.find((w) => w.folder === "자료");
+	check("the new workbook is in that folder", made !== undefined, JSON.stringify(made?.folder));
+
+	const ownMenu = await page.evaluateHandle(() =>
+		document
+			.querySelector("nav a[aria-current=page]")
+			.closest("li")
+			.querySelector("button[aria-haspopup]"),
+	);
+	await ownMenu.asElement().click();
+	await clickMenuItem(/다른 폴더로 이동/);
+	await page.waitForSelector("[role=dialog]");
+	await clickText("[role=dialog] button", "연구");
+	await sleep(500);
+	check(
+		"the move dialog moves the workbook, and its page stays open",
+		(await libraryNow()).workbooks.find((w) => w.id === made?.id)?.folder === "연구" &&
+			(await has("nav a[aria-current=page]", "제목 없는 워크북")),
+	);
+
+	await folderMenu("자료", /이름 바꾸기/);
+	const renameInput = await dialogInput();
+	await renameInput.click({ count: 3 });
+	await page.keyboard.type("보관");
+	await page.keyboard.press("Enter");
+	check(
+		"a renamed folder shows its new name",
+		(await has("nav", "보관")) && (await gone("nav", "자료")),
+	);
+	await folderMenu("보관", /폴더 삭제/);
+	check(
+		"an empty folder is deleted from the sidebar and from the server",
+		(await gone("nav", "보관")) && !(await libraryNow()).folders.includes("보관"),
 	);
 
 	await page.setViewport({ width: 1000, height: 800 });
