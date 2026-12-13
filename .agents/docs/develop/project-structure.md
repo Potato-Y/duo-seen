@@ -65,7 +65,7 @@ Folders follow features.
 | Folder | Contents |
 | --- | --- |
 | `app/` | The entry point, the router, the page shells. `workbook-shell.tsx` holds the left sidebar and stays mounted while the workbook changes. |
-| `features/library/` | The tree of folders and workbooks: the home page and the left sidebar of the workbook page. Create, move, rename, and delete. |
+| `features/library/` | The tree of folders and workbooks: the home page with its search, and the left sidebar of the workbook page. Create, move, rename, and delete. `name-box.tsx` is the text box in which a person names a new item or renames one. `build-tree.ts` holds the pure parts: the tree, the search, the free name of a new folder, and the targets of a move. |
 | `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. |
 | `features/grid/` | The table, one renderer and one editor per column type, the column menu. `selection.ts` holds the selection and the inputs of a paste and of a row move. `clipboard.ts` reads and writes the tab separated text of the clipboard. |
 | `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |
