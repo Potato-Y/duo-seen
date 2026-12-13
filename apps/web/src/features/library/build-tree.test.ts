@@ -1,7 +1,7 @@
 import { WorkbookIdSchema } from "@duo-seen/core";
 import { expect, test } from "vitest";
 import type { WorkbookSummary } from "../../shared/api.ts";
-import { buildTree, moveTargets, type TreeNode } from "./build-tree.ts";
+import { buildTree, moveTargets, type TreeNode, workbookToMove } from "./build-tree.ts";
 
 function workbook(id: string, title: string, folder: string): WorkbookSummary {
 	return {
@@ -93,4 +93,19 @@ test("a folder cannot move into itself or below itself", () => {
 	expect(moveTargets(LIBRARY, "a/b").map((target) => target.path)).toEqual(["", "a", "ab", "z"]);
 	expect(moveTargets(LIBRARY, "a").map((target) => target.path)).toEqual(["", "ab", "z"]);
 	expect(moveTargets(LIBRARY, "A").map((target) => target.path)).toEqual(["", "ab", "z"]);
+});
+
+const DRAGGED = [workbook("one-aaaa", "One", "a/b"), workbook("top-aaaa", "Top", "")];
+
+test("a dropped workbook moves to another folder or to the root", () => {
+	expect(workbookToMove(DRAGGED, "one-aaaa", "z")?.title).toBe("One");
+	expect(workbookToMove(DRAGGED, "one-aaaa", "")?.title).toBe("One");
+	expect(workbookToMove(DRAGGED, "top-aaaa", "a/b")?.title).toBe("Top");
+});
+
+test("a drop on the folder that holds the workbook, or of an unknown id, moves nothing", () => {
+	expect(workbookToMove(DRAGGED, "one-aaaa", "a/b")).toBeNull();
+	expect(workbookToMove(DRAGGED, "top-aaaa", "")).toBeNull();
+	expect(workbookToMove(DRAGGED, "gone-aaaa", "z")).toBeNull();
+	expect(workbookToMove(DRAGGED, "", "z")).toBeNull();
 });

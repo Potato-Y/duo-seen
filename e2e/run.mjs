@@ -651,6 +651,109 @@ try {
 		(await gone("nav", "보관")) && !(await libraryNow()).folders.includes("보관"),
 	);
 
+	// The person drags a workbook in the sidebar: into a folder, back to the top level, and onto the
+	// folder that already holds it.
+	const moves = [];
+	page.on("request", (request) => {
+		if (request.url().endsWith("/move")) moves.push(request.url());
+	});
+	const TITLE = "전기차 배터리 시장 조사";
+	// A mouse drag of puppeteer fires no drag event in headless Firefox, so the page dispatches the
+	// events that a drag fires, with one DataTransfer, as the browser would. With `hold` the workbook
+	// stays over the point for a second and is not dropped. Returns whether the folder row under the
+	// point was marked and is open.
+	const dragTo = async (point, hold = false) => {
+		const seen = await page.evaluate(
+			async (t, x, y, h) => {
+				const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+				const link = [...document.querySelectorAll("nav a")].find(
+					(a) => a.textContent.trim() === t,
+				);
+				const dataTransfer = new DataTransfer();
+				const fire = (target, type) =>
+					target.dispatchEvent(
+						new DragEvent(type, {
+							bubbles: true,
+							cancelable: true,
+							clientX: x,
+							clientY: y,
+							dataTransfer,
+						}),
+					);
+				fire(link, "dragstart");
+				await pause();
+				const target = document.elementFromPoint(x, y);
+				fire(target, "dragenter");
+				fire(target, "dragover");
+				await pause();
+				const row = target.closest("li")?.querySelector("div");
+				const marked = row !== undefined && getComputedStyle(row).boxShadow !== "none";
+				for (let i = 0; h && i < 20; i += 1) {
+					fire(target, "dragover");
+					await pause();
+				}
+				if (!h) fire(target, "drop");
+				fire(link, "dragend");
+				return { marked, open: row?.querySelector("button[aria-expanded=true]") != null };
+			},
+			TITLE,
+			point.x,
+			point.y,
+			hold,
+		);
+		await sleep(500);
+		return seen;
+	};
+	const folderRow = (name) =>
+		page.$$eval(
+			"nav button[aria-expanded]",
+			(buttons, n) => {
+				const box = buttons.find((b) => b.textContent.trim() === n).getBoundingClientRect();
+				return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+			},
+			name,
+		);
+	const topLevel = () =>
+		page.$eval("nav > div", (root) => {
+			const box = root.getBoundingClientRect();
+			return { x: box.x + box.width / 2, y: box.bottom - 10 };
+		});
+	const treeFolderOf = (title) =>
+		page.evaluate((t) => {
+			const link = [...document.querySelectorAll("nav a")].find((a) => a.textContent.trim() === t);
+			const folder = link?.closest("li")?.parentElement?.closest("li");
+			return folder?.querySelector("button[aria-expanded]")?.textContent.trim() ?? "";
+		}, title);
+	const folderOf = async () => (await libraryNow()).workbooks.find((w) => w.id === id)?.folder;
+
+	await dragTo(await folderRow("연구"));
+	check(
+		"a workbook dragged onto a folder is listed in it, in the tree and on the server",
+		(await folderOf()) === "연구" && (await treeFolderOf(TITLE)) === "연구",
+		`${await folderOf()} ${await treeFolderOf(TITLE)}`,
+	);
+	await dragTo(await topLevel());
+	check(
+		"a workbook dragged to the top level is listed there",
+		(await folderOf()) === "" && (await treeFolderOf(TITLE)) === "",
+		`${await folderOf()} ${await treeFolderOf(TITLE)}`,
+	);
+	await clickText("nav button", "배터리");
+	await sleep(200);
+	const held = await dragTo(await folderRow("배터리"), true);
+	check(
+		"a closed folder that a workbook is held over is marked, then opens",
+		held.marked && held.open,
+		JSON.stringify(held),
+	);
+	const before = moves.length;
+	await dragTo(await topLevel());
+	check(
+		"a drop on the folder that holds the workbook sends no move",
+		before === 2 && moves.length === before && (await folderOf()) === "",
+		`${before} then ${moves.length}`,
+	);
+
 	// Reorder: the person moves columns and sheets with the menu and by drag, on a workbook of
 	// its own, so the checks above keep their column order.
 	const reorderCreated = await call("create_workbook", {
