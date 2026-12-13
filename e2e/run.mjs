@@ -767,6 +767,23 @@ try {
 		"a sheet tab dragged onto the first tab takes the first place",
 		await inOrder(SHEET_TABS, "가,다,나"),
 	);
+	await clickText(`${SHEET_TABS} > button`, "가");
+	const columnDragData = await page.evaluate(() => {
+		const header = [...document.querySelectorAll(".rdg [role=columnheader]")].find(
+			(el) => el.textContent.trim() === "B",
+		);
+		const data = new DataTransfer();
+		for (const type of ["dragstart", "dragend"])
+			header.dispatchEvent(
+				new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }),
+			);
+		return data.getData("text/plain");
+	});
+	check(
+		"a column header drag carries data, as Firefox needs",
+		columnDragData === "B",
+		columnDragData,
+	);
 
 	await page.setViewport({ width: 1000, height: 800 });
 	await sleep(400);
