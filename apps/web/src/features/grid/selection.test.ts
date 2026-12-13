@@ -110,14 +110,14 @@ test("Shift and an arrow key move the far end and stop at the edge of the sheet"
 	});
 });
 
-test("the copied text is the text of the cells, with a guard before free text that looks like a formula", () => {
+test("the copied text is the exact text of the cells", () => {
 	const log = write(start(), [
 		{ op: "row.update", sheetId: "s1", rowId: "r2", cells: { c1: "=1+1", c3: true } },
 	]);
 	const sheet = sheetOf(log);
 	expect(blockRecords(sheet, block(cells(sheet, [0, 0], [1, 2]), sheet))).toEqual([
 		["a", "1", "false"],
-		["'=1+1", "2", "true"],
+		["=1+1", "2", "true"],
 	]);
 });
 

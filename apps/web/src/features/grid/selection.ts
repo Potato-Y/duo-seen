@@ -4,7 +4,6 @@ import {
 	type RowId,
 	type Sheet,
 	sheetToRecords,
-	unguardFormula,
 } from "@duo-seen/core";
 import { moveAfter } from "../../shared/move.ts";
 
@@ -78,10 +77,12 @@ export function extended(
 	return { ...selection, focus: { rowId, columnId } };
 }
 
-/** The cells of `block` as text, a list of cells for each row. The text is what the CSV export writes. */
+/**
+ * The cells of `block` as text, a list of cells for each row. The text is exact: a copy goes to
+ * chat and notes as often as to a spreadsheet, and a guard before `-` or `=` would show there.
+ */
 export function blockRecords(sheet: Sheet, block: Block): string[][] {
-	// A copied cell can end up in a spreadsheet, so free text that looks like a formula gets the same guard as in the export.
-	return sheetToRecords(sheet, { rowIds: false, guardFormulas: true })
+	return sheetToRecords(sheet, { rowIds: false, guardFormulas: false })
 		.slice(1 + block.top, 2 + block.bottom)
 		.map((record) => record.slice(block.left, block.right + 1));
 }
@@ -108,7 +109,7 @@ export function pasteInputs(
 		const cells: Record<string, string> = {};
 		for (const [index, text] of record.slice(0, room).entries()) {
 			const column = sheet.columns[block.left + index];
-			if (column !== undefined) cells[column.id] = unguardFormula(text);
+			if (column !== undefined) cells[column.id] = text;
 		}
 		const row = sheet.rows[block.top + offset];
 		return [

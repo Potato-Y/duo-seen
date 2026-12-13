@@ -1,7 +1,7 @@
 import Papa from "papaparse";
 import { expect, test } from "vitest";
 import { buildScenario, startLog, write } from "./fixtures/scenario.ts";
-import { type Sheet, sheetToCsv, toCsv, unguardFormula } from "./index.ts";
+import { type Sheet, sheetToCsv, toCsv } from "./index.ts";
 
 const BOM = String.fromCharCode(0xfeff);
 
@@ -92,11 +92,4 @@ test("the export guard also marks a column name that looks like a formula", () =
 	expect(parse(sheetToCsv(sheet, { rowIds: true, guardFormulas: false }))).toEqual([
 		["_id", "=HYPERLINK(1)"],
 	]);
-});
-
-test("unguardFormula takes away the guard and nothing else", () => {
-	expect(unguardFormula("'=1+1")).toBe("=1+1");
-	expect(unguardFormula("'@name")).toBe("@name");
-	expect(unguardFormula("'quoted'")).toBe("'quoted'");
-	expect(unguardFormula("=1+1")).toBe("=1+1");
 });

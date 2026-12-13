@@ -1,4 +1,6 @@
 const NEEDS_QUOTES = /[\t\r\n]|^"/;
+/** What the inside of a quoted cell has when the quotes were needed. */
+const NEEDED_QUOTES = /[\t\r\n]|""/;
 
 /** Tab separated text as spreadsheets put it on the clipboard: a cell with a tab or a line break is in quotes. */
 export function toTsv(records: readonly (readonly string[])[]): string {
@@ -19,7 +21,9 @@ export function parseTsv(text: string): string[][] {
 	while (at < text.length) {
 		let cell = "";
 		const close = text[at] === '"' ? closingQuote(text, at) : -1;
-		if (close !== -1) {
+		// A spreadsheet puts a cell in quotes only when it has to. A cell such as `"title"`, which
+		// needs no quotes, is text that has quotes of its own.
+		if (close !== -1 && NEEDED_QUOTES.test(text.slice(at + 1, close))) {
 			cell = text.slice(at + 1, close).replaceAll('""', '"');
 			at = close + 1;
 		} else {

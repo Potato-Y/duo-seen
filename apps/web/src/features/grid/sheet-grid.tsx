@@ -156,11 +156,10 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 	// The pointer can leave the grid during a press, so the window follows it.
 	useEffect(() => {
 		if (press === null) return;
-		/** Takes the far end of the selection, or the place of the moved rows, to the cell under the pointer. */
-		const track = () => {
+		/** The row and the column under the pointer. A pointer outside the cells counts as on the nearest cell. */
+		const under = () => {
 			const grid = gridRef.current?.element;
-			if (grid == null) return;
-			// A pointer outside the cells counts as on the nearest cell.
+			if (grid == null) return null;
 			const area = grid.getBoundingClientRect();
 			const at = cellAt(
 				document.elementFromPoint(
@@ -170,12 +169,18 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 				),
 			);
 			const row = at === null ? undefined : sheet.rows[at.row];
-			if (at === null || row === undefined) return;
+			if (at === null || row === undefined) return null;
+			return { row, index: at.row, column: sheet.columns[Math.max(at.column - 1, 0)] };
+		};
+		/** Takes the far end of the selection, or the place of the moved rows, to the cell under the pointer. */
+		const track = () => {
+			const at = under();
+			if (at === null) return;
+			const { row, column } = at;
 			if (press.kind === "move") {
 				setOver(row.id);
 				return;
 			}
-			const column = sheet.columns[Math.max(at.column - 1, 0)];
 			setSelection((current) => {
 				if (current?.kind === "rows")
 					return current.focus === row.id ? current : { ...current, focus: row.id };
@@ -186,24 +191,36 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 					: { ...current, focus: { rowId: row.id, columnId: column.id } };
 			});
 		};
+		const travelled = (event: PointerEvent) =>
+			press.kind === "move" &&
+			(press.moving || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4);
+		const cancel = () => {
+			scrolled.current = 0;
+			setPress(null);
+			setOver(null);
+		};
 		const move = (event: PointerEvent) => {
+			// The button came up where this page did not see it, as after a switch to another window.
+			if ((event.buttons & 1) === 0) {
+				cancel();
+				return;
+			}
 			pointer.current = { x: event.clientX, y: event.clientY };
 			if (press.kind === "move" && !press.moving) {
-				if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4)
-					setPress({ ...press, moving: true });
+				if (travelled(event)) setPress({ ...press, moving: true });
 				return;
 			}
 			track();
 		};
-		const cancel = () => {
-			setPress(null);
-			setOver(null);
-		};
-		const release = () => {
-			if (press.kind === "move" && !press.moving) {
+		// The release reads the pointer itself: a fast drag ends before the page has drawn its last move.
+		const release = (event: PointerEvent) => {
+			pointer.current = { x: event.clientX, y: event.clientY };
+			if (press.kind === "select") track();
+			else if (!travelled(event)) {
 				setSelection({ kind: "rows", anchor: press.rowId, focus: press.rowId });
-			} else if (press.kind === "move" && block !== null && over !== null) {
-				const inputs = moveRowsInputs(sheet, block, rowIds.indexOf(over));
+			} else {
+				const at = under();
+				const inputs = at === null || block === null ? [] : moveRowsInputs(sheet, block, at.index);
 				if (inputs.length > 0) void write(inputs);
 			}
 			cancel();
@@ -225,13 +242,15 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 		window.addEventListener("pointerup", release);
 		// The browser took the pointer over, as a touch screen does to scroll: nothing moves.
 		window.addEventListener("pointercancel", cancel);
+		window.addEventListener("blur", cancel);
 		return () => {
 			window.clearInterval(timer);
 			window.removeEventListener("pointermove", move);
 			window.removeEventListener("pointerup", release);
 			window.removeEventListener("pointercancel", cancel);
+			window.removeEventListener("blur", cancel);
 		};
-	}, [press, sheet, block, over, rowIds, write]);
+	}, [press, sheet, block, write]);
 
 	// Copy and paste act on the selection while the focus is in the grid. The browser does not
 	// always send these events to the focused cell, so the document listens.
@@ -435,17 +454,22 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 					}}
 					onCellKeyDown={(args, event) => {
 						if (args.mode !== "ACTIVE") return;
-						const command = event.ctrlKey || event.metaKey;
-						if (command && event.key.toLowerCase() === "a") {
+						// With a Korean keyboard `key` can be a Hangul letter while Control is down, so `code` counts as well.
+						const command = (letter: string) =>
+							(event.ctrlKey || event.metaKey) &&
+							(event.key.toLowerCase() === letter || event.code === `Key${letter.toUpperCase()}`);
+						if (command("a")) {
 							event.preventGridDefault();
 							event.preventDefault();
 							setSelection({ kind: "all" });
 							return;
 						}
 						// The grid would open the cell editor for the pasted text. The paste goes to the selection.
-						if (command && event.key.toLowerCase() === "v") event.preventGridDefault();
+						if (command("v")) event.preventGridDefault();
 						const step = ARROWS[event.key];
-						if (!event.shiftKey || command || step === undefined || selection === null) return;
+						// A selection whose row or column is gone covers nothing, and it does not grow.
+						if (!event.shiftKey || event.ctrlKey || event.metaKey || step === undefined) return;
+						if (selection === null || block === null) return;
 						// Shift and an arrow key grow the selection, and the active cell stays where it is.
 						event.preventGridDefault();
 						event.preventDefault();

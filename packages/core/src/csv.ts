@@ -41,11 +41,6 @@ export function sheetToRecords(sheet: Sheet, options: SheetCsvOptions): string[]
 	return [options.rowIds ? ["_id", ...header] : header, ...records];
 }
 
-/** Takes away the `'` that `guardFormulas` put before a text. */
-export function unguardFormula(text: string): string {
-	return text.startsWith("'") && FORMULA_START.test(text.slice(1)) ? text.slice(1) : text;
-}
-
 export function sheetToCsv(sheet: Sheet, options: SheetCsvOptions): string {
 	return toCsv(sheetToRecords(sheet, options), { bom: true });
 }

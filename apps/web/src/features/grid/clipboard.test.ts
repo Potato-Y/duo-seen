@@ -25,6 +25,13 @@ test("a quote that does not close a cell is plain text", () => {
 	expect(parseTsv('"open\t"a"b')).toEqual([['"open', '"a"b']]);
 });
 
+test("a cell with quotes of its own, which needed none, keeps them", () => {
+	expect(parseTsv('"title"\tnext\r\n""\t"a b"')).toEqual([
+		['"title"', "next"],
+		['""', '"a b"'],
+	]);
+});
+
 test("a spreadsheet's quoted cell with a line break is one cell", () => {
 	expect(parseTsv('"line 1\nline ""2"""\tnext\r\n')).toEqual([['line 1\nline "2"', "next"]]);
 });

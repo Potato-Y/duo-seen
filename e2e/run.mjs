@@ -1010,6 +1010,17 @@ try {
 	await dragRows("이", "이");
 	await sleep(300);
 	check("a selected row dropped on itself sends nothing", (await revOf(reorderId)) === revHeld);
+	// The page loses a press when the person switches to another window before the button comes up.
+	const pressed = await rowHeader("이");
+	const elsewhere = await rowHeader("삼");
+	await page.mouse.move(pressed.x, pressed.y);
+	await page.mouse.down();
+	await page.mouse.move(pressed.x, pressed.y + 8, { steps: 3 });
+	await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+	await page.mouse.move(elsewhere.x, elsewhere.y, { steps: 4 });
+	await page.mouse.up();
+	await sleep(300);
+	check("a press that the page lost moves no row", (await revOf(reorderId)) === revHeld);
 
 	// Cells: a drag across cells selects them, and copy and paste carry their text to another sheet.
 	const clipCreated = await call("create_workbook", {
@@ -1097,8 +1108,8 @@ try {
 	);
 	const copiedText = await command("KeyC");
 	check(
-		"copy gives the selected cells as tab separated text, with a guard before a formula",
-		copiedText === "사과\t3\r\n배\t5\r\n'=합계\t8",
+		"copy gives the selected cells as tab separated text, exactly as they are",
+		copiedText === "사과\t3\r\n배\t5\r\n=합계\t8",
 		JSON.stringify(copiedText),
 	);
 	// The other sheet has no row: its corner selects it, and the paste adds the rows.
