@@ -1,4 +1,4 @@
-import type { WorkbookId } from "@duo-seen/core";
+import type { RowId, SheetId, WorkbookId } from "@duo-seen/core";
 import { type ComponentProps, useSyncExternalStore } from "react";
 
 // A small history-API router. `app/router.ts` maps the path to a page.
@@ -25,6 +25,11 @@ export function usePathname(): string {
 
 export function workbookPath(id: WorkbookId): string {
 	return `/w/${encodeURIComponent(id)}`;
+}
+
+/** The page of one row. `app/router.ts` reads it back. */
+export function rowPath(id: WorkbookId, sheetId: SheetId, rowId: RowId): string {
+	return `${workbookPath(id)}/r/${sheetId}/${rowId}`;
 }
 
 /** An anchor that changes the page without a reload, unless the person asks for a new tab. */

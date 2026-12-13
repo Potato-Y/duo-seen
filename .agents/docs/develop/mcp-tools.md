@@ -17,13 +17,13 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_workbooks` | | One line per workbook, newest first: id, title, `rev`, last update, sheets with row counts. It stops at the same token limit as `read_rows` and counts the rest. |
-| `get_workbook` | `workbook`, `max_info_chars?` | Title, `rev`, the info text, and per sheet its id, name, row count, and columns with types and options. `max_info_chars` defaults to 4000. Pass 0 for no limit. A column lists at most 30 options and counts the rest. |
+| `list_workbooks` | `folder?` | One line per workbook, newest first: id, title, folder, `rev`, last update, sheets with row counts. `folder` limits the list to that folder and the folders inside it. A folder is shown as `/` for the root or `/a/b`. It stops at the same token limit as `read_rows` and counts the rest. |
+| `get_workbook` | `workbook`, `max_info_chars?` | Title, folder, `rev`, the info text, and per sheet its id, name, row count, and columns with types and options. `max_info_chars` defaults to 4000. Pass 0 for no limit. A column lists at most 30 options and counts the rest. |
 | `read_rows` | `workbook`, `sheet`, `columns?`, `filter?`, `search?`, `row_ids?`, `offset?`, `limit?`, `max_cell_chars?` | CSV with a header, then a status line. |
 | `read_body` | `workbook`, `sheet`, `row_id` | The body of one row as JSON, or a line that says the row has none. |
 | `get_changes` | `workbook`, `since_rev?`, `limit?` | One line per change, oldest first: `rev`, time, actor, description, summary. With `since_rev`, the changes after it. Without it, the latest `limit` changes. `limit` defaults to 50. |
 | `describe_body_format` | | The body components with their props, and one example. |
-| `create_workbook` | `title`, `info?`, `sheets?`, `reason` | The new workbook id and its sheets. |
+| `create_workbook` | `title`, `info?`, `sheets?`, `folder?`, `reason` | The new workbook id and its sheets. `folder` is a path such as `research/batteries`. A missing folder is created. |
 | `edit_workbook` | `workbook`, `actions`, `reason` | The new `rev` and the ids that were created. |
 | `write_rows` | `workbook`, `sheet`, `rows`, `reason` | The new `rev` and the ids of added rows, in order, with consecutive ids as a range such as `r1-r120`. |
 | `delete_rows` | `workbook`, `sheet`, `row_ids`, `reason` | The new `rev`. |

@@ -9,6 +9,8 @@ type PromptDialogProps = {
 	title: string;
 	label: string;
 	initial: string;
+	/** Why the trimmed value cannot be submitted, shown under the field, or `null` when it can. */
+	problem?: (value: string) => string | null;
 	onSubmit(value: string): void;
 };
 
@@ -19,11 +21,15 @@ export function PromptDialog({
 	title,
 	label,
 	initial,
+	problem,
 	onSubmit,
 }: PromptDialogProps) {
 	const [value, setValue] = useState(initial);
 	const [wasOpen, setWasOpen] = useState(open);
 	const id = useId();
+	const trimmed = value.trim();
+	// An empty field only disables the button. It is not an error until the person types.
+	const error = trimmed === "" ? null : (problem?.(trimmed) ?? null);
 	// Start from `initial` each time the dialog opens.
 	if (open !== wasOpen) {
 		setWasOpen(open);
@@ -34,8 +40,7 @@ export function PromptDialog({
 			<form
 				onSubmit={(event) => {
 					event.preventDefault();
-					const trimmed = value.trim();
-					if (trimmed === "") return;
+					if (trimmed === "" || error !== null) return;
 					onSubmit(trimmed);
 					onOpenChange(false);
 				}}
@@ -47,14 +52,25 @@ export function PromptDialog({
 					id={id}
 					className={INPUT}
 					value={value}
+					aria-invalid={error !== null}
+					aria-describedby={error === null ? undefined : `${id}-problem`}
 					onChange={(event) => setValue(event.target.value)}
 					onFocus={(event) => event.target.select()}
 				/>
+				{error !== null && (
+					<p id={`${id}-problem`} className="mt-1.5 text-xs text-red-600">
+						{error}
+					</p>
+				)}
 				<div className="mt-5 flex justify-end gap-2">
 					<button type="button" className={BUTTON} onClick={() => onOpenChange(false)}>
 						{m.cancel}
 					</button>
-					<button type="submit" className={BUTTON_PRIMARY} disabled={value.trim() === ""}>
+					<button
+						type="submit"
+						className={BUTTON_PRIMARY}
+						disabled={trimmed === "" || error !== null}
+					>
 						{m.save}
 					</button>
 				</div>

@@ -1,5 +1,4 @@
 import {
-	type Change,
 	DomainError,
 	type ErrorCode,
 	MAX_REASON_LENGTH,
@@ -11,7 +10,7 @@ import {
 } from "@duo-seen/core";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
-import { streamSSE } from "hono/streaming";
+import { type SSEMessage, streamSSE } from "hono/streaming";
 import * as z from "zod";
 import type { Caller, WorkbookService } from "../service/workbook-service.ts";
 import { type GuardOptions, guard } from "./guard.ts";
@@ -23,6 +22,8 @@ export type AppOptions = GuardOptions & {
 	/** The folder of the web build, or `undefined` when it is missing. */
 	readonly publicDir: string | undefined;
 	readonly version: string;
+	/** The entry script of the web build in `publicDir`, or `null` without one. */
+	readonly webBuild: string | null;
 };
 
 const KEEP_ALIVE_MS = 25_000;
@@ -48,7 +49,10 @@ const STATUS = {
 } as const satisfies Record<ErrorCode, number>;
 
 // The service checks the title and the inputs, for MCP as well. Routes check only the envelope.
-const CreateBody = z.object({ title: z.string() });
+const CreateBody = z.object({ title: z.string(), folder: z.string().optional() });
+const MoveWorkbookBody = z.object({ folder: z.string() });
+const FolderBody = z.object({ path: z.string() });
+const MoveFolderBody = z.object({ from: z.string(), to: z.string() });
 const ChangesBody = z.object({
 	inputs: z.array(z.unknown()),
 	reason: z.string().max(MAX_REASON_LENGTH).nullable().optional(),
@@ -58,6 +62,7 @@ const ChangesQuery = z.object({
 	before: z.coerce.number().int().positive().optional(),
 	limit: z.coerce.number().int().min(1).max(200).default(50),
 });
+const ExportQuery = z.object({ lang: z.enum(["en", "ko"]).default("en") });
 const EventsQuery = z.object({ since: z.coerce.number().int().min(0).optional() });
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -88,6 +93,53 @@ function sheetId(c: Context): SheetId {
 	return id.data;
 }
 
+/** `library` tells a page to load the list of workbooks again (http-api.md). */
+const LIBRARY_EVENT: SSEMessage = { event: "library", data: "{}" };
+
+/**
+ * Streams the events that `subscribe` sends until the client goes away. `subscribe` runs before
+ * the stream opens, so its error becomes an HTTP status. It returns the function that stops it.
+ */
+async function eventStream(
+	c: Context,
+	subscribe: (send: (message: SSEMessage) => void) => Promise<() => void>,
+): Promise<Response> {
+	const pending: SSEMessage[] = [];
+	let wake = () => {};
+	const unsubscribe = await subscribe((message) => {
+		pending.push(message);
+		wake();
+	});
+	return streamSSE(c, async (stream) => {
+		// A first comment sends the response headers now. Without it the browser's EventSource
+		// does not open until the first event arrives.
+		await stream.write(": connected\n\n");
+		let open = true;
+		stream.onAbort(() => {
+			open = false;
+			wake();
+		});
+		const timer = setInterval(() => {
+			stream.write(": keep-alive\n\n").catch(() => {});
+		}, KEEP_ALIVE_MS);
+		try {
+			while (open) {
+				const message = pending.shift();
+				if (message === undefined) {
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+					});
+					continue;
+				}
+				await stream.writeSSE(message);
+			}
+		} finally {
+			clearInterval(timer);
+			unsubscribe();
+		}
+	});
+}
+
 function attachment(name: string, extension: string): string {
 	return `attachment; filename*=UTF-8''${encodeURIComponent(`${name}.${extension}`)}`;
 }
@@ -115,13 +167,38 @@ export function createApp(options: AppOptions): Hono {
 	});
 
 	app.get("/api/session", (c) =>
-		c.json({ actor: OWNER.actor, role: OWNER.role, version: options.version }),
+		c.json({
+			actor: OWNER.actor,
+			role: OWNER.role,
+			version: options.version,
+			web: options.webBuild,
+		}),
 	);
 	app.get("/api/workbooks", async (c) => c.json(await service.listWorkbooks(OWNER)));
 	app.post("/api/workbooks", async (c) => {
-		const { title } = await body(c, CreateBody);
-		return c.json(await service.createWorkbook(OWNER, { title }), 201);
+		const { title, folder } = await body(c, CreateBody);
+		return c.json(await service.createWorkbook(OWNER, { title, folder }), 201);
 	});
+	app.post("/api/workbooks/:id/move", async (c) => {
+		const { folder } = await body(c, MoveWorkbookBody);
+		return c.json({ folder: await service.moveWorkbook(OWNER, workbookId(c), folder) });
+	});
+	app.post("/api/folders", async (c) => {
+		const { path } = await body(c, FolderBody);
+		return c.json({ path: await service.createFolder(OWNER, path) }, 201);
+	});
+	app.post("/api/folders/move", async (c) => {
+		const { from, to } = await body(c, MoveFolderBody);
+		return c.json({ path: await service.moveFolder(OWNER, from, to) });
+	});
+	app.post("/api/folders/delete", async (c) => {
+		const { path } = await body(c, FolderBody);
+		await service.deleteFolder(OWNER, path);
+		return c.body(null, 204);
+	});
+	app.get("/api/events", (c) =>
+		eventStream(c, async (send) => service.subscribeLibrary(OWNER, () => send(LIBRARY_EVENT))),
+	);
 	app.get("/api/workbooks/:id", async (c) =>
 		c.json(await service.getWorkbook(OWNER, workbookId(c))),
 	);
@@ -144,41 +221,32 @@ export function createApp(options: AppOptions): Hono {
 	});
 	app.get("/api/workbooks/:id/events", async (c) => {
 		const { since } = parse(EventsQuery, c.req.query());
-		const pending: Change[] = [];
-		let wake = () => {};
-		const unsubscribe = await service.subscribe(OWNER, workbookId(c), since, (change) => {
-			pending.push(change);
-			wake();
+		const id = workbookId(c);
+		// A page holds one stream, so the stream of a workbook carries the library events too.
+		return eventStream(c, async (send) => {
+			const stopChanges = await service.subscribe(OWNER, id, since, (change) =>
+				send({ event: "change", id: String(change.rev), data: JSON.stringify(change) }),
+			);
+			const stopLibrary = service.subscribeLibrary(OWNER, () => send(LIBRARY_EVENT));
+			return () => {
+				stopChanges();
+				stopLibrary();
+			};
 		});
-		return streamSSE(c, async (stream) => {
-			// A first comment sends the response headers now. Without it the browser's EventSource
-			// does not open until the first change arrives.
-			await stream.write(": connected\n\n");
-			let open = true;
-			stream.onAbort(() => {
-				open = false;
-				wake();
-			});
-			const timer = setInterval(() => {
-				stream.write(": keep-alive\n\n").catch(() => {});
-			}, KEEP_ALIVE_MS);
-			try {
-				while (open) {
-					const change = pending.shift();
-					if (change === undefined) {
-						await new Promise<void>((resolve) => {
-							wake = resolve;
-						});
-						continue;
-					}
-					const data = JSON.stringify(change);
-					await stream.writeSSE({ event: "change", id: String(change.rev), data });
-				}
-			} finally {
-				clearInterval(timer);
-				unsubscribe();
-			}
-		});
+	});
+	app.get("/api/workbooks/:id/export.html", async (c) => {
+		const { lang } = parse(ExportQuery, c.req.query());
+		const { title, html } = await service.exportHtml(OWNER, workbookId(c), lang);
+		c.header("Content-Type", "text/html; charset=utf-8");
+		c.header("Content-Disposition", attachment(title, "html"));
+		return c.body(html);
+	});
+	app.get("/api/workbooks/:id/export-html.zip", async (c) => {
+		const { lang } = parse(ExportQuery, c.req.query());
+		const { title, data } = await service.exportHtmlZip(OWNER, workbookId(c), lang);
+		c.header("Content-Type", "application/zip");
+		c.header("Content-Disposition", attachment(title, "zip"));
+		return c.body(new Uint8Array(data));
 	});
 	app.get("/api/workbooks/:id/export.xlsx", async (c) => {
 		const { title, data } = await service.exportXlsx(OWNER, workbookId(c));

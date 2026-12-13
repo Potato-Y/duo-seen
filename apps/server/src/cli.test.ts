@@ -1,13 +1,26 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { appendFile, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import {
+	appendFile,
+	cp,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	symlink,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inflateRawSync } from "node:zlib";
 import type { Workbook } from "@duo-seen/core";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { unzip } from "./export/zip.ts";
 
 // Every test runs the real CLI on port 0 with a temporary data directory (testing.md).
 
@@ -392,6 +405,16 @@ describe("responses", () => {
 		await response.body?.cancel();
 	});
 
+	it("report in the session that this server has no web build, when it runs from source", async () => {
+		const server = await start();
+		const session = (await (await api(server, "/api/session")).json()) as Record<string, unknown>;
+		expect(session).toMatchObject({
+			actor: { kind: "user", name: "owner" },
+			role: "owner",
+			web: null,
+		});
+	});
+
 	it("carry a content security policy that allows scripts from this server only", async () => {
 		const server = await start();
 		const response = await api(server, "/api/session");
@@ -429,26 +452,6 @@ describe("responses", () => {
 		expect(snapshot).toBe(`${BOM}_id,Name\r\nr1,=HYPERLINK(1)\r\n`);
 	});
 });
-
-/** The files of a zip archive, by name, as text. Reads the central directory. */
-function unzip(zip: Buffer): Map<string, string> {
-	const files = new Map<string, string>();
-	const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-	let offset = zip.readUInt32LE(end + 16);
-	for (let count = zip.readUInt16LE(end + 10); count > 0; count -= 1) {
-		const method = zip.readUInt16LE(offset + 10);
-		const size = zip.readUInt32LE(offset + 20);
-		const nameLength = zip.readUInt16LE(offset + 28);
-		const skip = zip.readUInt16LE(offset + 30) + zip.readUInt16LE(offset + 32);
-		const local = zip.readUInt32LE(offset + 42);
-		const name = zip.toString("utf8", offset + 46, offset + 46 + nameLength);
-		const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-		const data = zip.subarray(start, start + size);
-		files.set(name, (method === 8 ? inflateRawSync(data) : data).toString("utf8"));
-		offset += 46 + nameLength + skip;
-	}
-	return files;
-}
 
 /** A GET with a `Host` header of our choosing, which `fetch` does not allow. */
 function statusWithHost(server: Server, host: string): Promise<number> {
@@ -507,7 +510,10 @@ describe("the guard in front of every route", () => {
 			body: JSON.stringify({ title: "from a form" }),
 		});
 		expect(response.status).toBe(415);
-		expect(await (await api(server, "/api/workbooks")).json()).toEqual([]);
+		expect(await (await api(server, "/api/workbooks")).json()).toEqual({
+			folders: [],
+			workbooks: [],
+		});
 	});
 });
 
@@ -612,7 +618,7 @@ describe("MCP tools", () => {
 			reason: "CATL is out of scope",
 		});
 		expect(deleted.text).toBe("rev 5");
-		expect((await tool(client, "list_workbooks")).text).toContain("| Suppliers | rev 5 |");
+		expect((await tool(client, "list_workbooks")).text).toContain("| Suppliers | / | rev 5 |");
 		expect((await tool(client, "list_workbooks")).text).toContain("Companies (2 rows)");
 		await client.close();
 	});
@@ -741,6 +747,42 @@ describe("MCP tools", () => {
 });
 
 describe("exports", () => {
+	it("give the workbook as one HTML file and as a zip of pages, both with the row bodies", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const body = {
+			root: "t",
+			elements: { t: { type: "Text", props: { text: "BODY-ONLY-TEXT" } } },
+		};
+		const inputs = [{ op: "row.add", sheetId: "s1", cells: { c1: "<b>Acme</b>" }, body }];
+		expect((await api(server, `/api/workbooks/${id}/changes`, { inputs })).status).toBe(200);
+
+		const single = await api(server, `/api/workbooks/${id}/export.html?lang=ko`);
+		expect(single.status).toBe(200);
+		expect(single.headers.get("content-type")).toBe("text/html; charset=utf-8");
+		expect(single.headers.get("content-disposition")).toContain("Competitors.html");
+		const html = await single.text();
+		expect(html).toContain("BODY-ONLY-TEXT");
+		expect(html).toContain("&lt;b&gt;Acme&lt;/b&gt;");
+		expect(html).toContain("1 행");
+
+		const archive = await api(server, `/api/workbooks/${id}/export-html.zip`);
+		expect(archive.status).toBe(200);
+		expect(archive.headers.get("content-type")).toBe("application/zip");
+		const files = unzip(Buffer.from(await archive.arrayBuffer()));
+		expect([...files.keys()].sort()).toEqual([
+			"index.html",
+			"manifest.json",
+			"rows/s1/r1.html",
+			"sheets/s1.html",
+			"style.css",
+		]);
+		expect(files.get("rows/s1/r1.html")).toContain("BODY-ONLY-TEXT");
+		expect(JSON.parse(files.get("manifest.json") ?? "{}")).toMatchObject({ id, rev: 2 });
+
+		expect((await api(server, `/api/workbooks/${id}/export.html?lang=fr`)).status).toBe(400);
+	});
+
 	it("hold the cells and leave out the row bodies", async () => {
 		const server = await start();
 		const id = await createWorkbook(server);
@@ -769,5 +811,309 @@ describe("exports", () => {
 		expect(sheet).toContain("<v>44166</v>");
 		expect(sheet).not.toContain("<f>");
 		expect([...files.keys()].some((name) => name.startsWith("docProps"))).toBe(false);
+	});
+});
+
+describe("folders", () => {
+	async function createIn(server: Server, folder: string, title = "Memo"): Promise<string> {
+		const response = await api(server, "/api/workbooks", { title, folder });
+		expect(response.status).toBe(201);
+		return ((await response.json()) as Workbook).id;
+	}
+
+	async function library(server: Server): Promise<{
+		folders: string[];
+		workbooks: { id: string; folder: string }[];
+	}> {
+		return (await api(server, "/api/workbooks")).json() as Promise<{
+			folders: string[];
+			workbooks: { id: string; folder: string }[];
+		}>;
+	}
+
+	async function lastLine(file: string): Promise<{ rev: number }> {
+		const lines = (await readFile(file, "utf8")).trim().split("\n");
+		return JSON.parse(lines.at(-1) ?? "{}");
+	}
+
+	const disk = (...names: string[]) => join(dataDir, "workbooks", ...names);
+
+	it("are created, renamed, moved, and deleted as directories", async () => {
+		const server = await start();
+		expect((await api(server, "/api/folders", { path: "research" })).status).toBe(201);
+		const nested = await api(server, "/api/folders", { path: "research/batteries" });
+		expect(nested.status).toBe(201);
+		expect(await nested.json()).toEqual({ path: "research/batteries" });
+		expect((await api(server, "/api/folders", { path: "notes" })).status).toBe(201);
+		expect((await api(server, "/api/folders", { path: "research" })).status).toBe(409);
+		expect((await api(server, "/api/folders", { path: "Research" })).status).toBe(409);
+
+		const moved = await api(server, "/api/folders/move", { from: "notes", to: "research/notes" });
+		expect(await moved.json()).toEqual({ path: "research/notes" });
+		const renamed = await api(server, "/api/folders/move", { from: "research", to: "study" });
+		expect(renamed.status).toBe(200);
+		expect((await library(server)).folders).toEqual(["study", "study/batteries", "study/notes"]);
+		expect(existsSync(disk("study", "notes"))).toBe(true);
+		expect(existsSync(disk("research"))).toBe(false);
+
+		const intoItself = { from: "study", to: "study/batteries/study" };
+		expect((await api(server, "/api/folders/move", intoItself)).status).toBe(400);
+		const taken = { from: "study/notes", to: "study/Batteries" };
+		expect((await api(server, "/api/folders/move", taken)).status).toBe(409);
+
+		expect((await api(server, "/api/folders/delete", { path: "study/notes" })).status).toBe(204);
+		const full = await api(server, "/api/folders/delete", { path: "study" });
+		expect(full.status).toBe(409);
+		expect(await readdir(disk())).toEqual(["study"]);
+		expect(await readdir(disk("study"))).toEqual(["batteries"]);
+	});
+
+	it("move a workbook with its id and content, and its next write lands in the moved log", async () => {
+		const server = await start();
+		const id = await createIn(server, "inbox");
+		await addRow(server, id, "Samsung SDI");
+		const before = await getWorkbook(server, id);
+
+		const response = await api(server, `/api/workbooks/${id}/move`, { folder: "research/2026" });
+		expect(await response.json()).toEqual({ folder: "research/2026" });
+		expect(existsSync(disk("inbox", id))).toBe(false);
+		expect(existsSync(disk("research", "2026", id, "changes.jsonl"))).toBe(true);
+		expect(await getWorkbook(server, id)).toEqual(before);
+		expect((await library(server)).workbooks).toMatchObject([{ id, folder: "research/2026" }]);
+
+		await addRow(server, id, "LG Energy");
+		expect(await lastLine(disk("research", "2026", id, "changes.jsonl"))).toMatchObject({ rev: 3 });
+		const again = await api(server, `/api/workbooks/${id}/move`, { folder: "research/2026" });
+		expect(again.status).toBe(409);
+	});
+
+	it("move the workbooks inside a renamed folder, which still take writes and load after a restart", async () => {
+		const first = await start();
+		const id = await createIn(first, "outer/inner");
+		await addRow(first, id, "before");
+		const renamed = await api(first, "/api/folders/move", { from: "outer", to: "renamed" });
+		expect(renamed.status).toBe(200);
+		await addRow(first, id, "after");
+		const log = disk("renamed", "inner", id, "changes.jsonl");
+		expect(await lastLine(log)).toMatchObject({ rev: 3 });
+		await stop(first);
+
+		const second = await start();
+		const state = await getWorkbook(second, id);
+		expect(state.rev).toBe(3);
+		expect(state.sheets[0]?.rows.map((row) => row.cells)).toEqual([
+			{ c1: "before" },
+			{ c1: "after" },
+		]);
+		expect((await library(second)).workbooks).toMatchObject([{ id, folder: "renamed/inner" }]);
+	});
+
+	it("keep every write in the log while folders move under a stream of writes", async () => {
+		const server = await start();
+		const id = await createIn(server, "a");
+		const writes = Array.from({ length: 30 }, (_, index) => addRow(server, id, `row ${index}`));
+		const moves = [
+			api(server, "/api/folders/move", { from: "a", to: "b" }),
+			api(server, `/api/workbooks/${id}/move`, { folder: "c" }),
+			api(server, "/api/folders/move", { from: "c", to: "d/e" }),
+		];
+		await Promise.all([...writes, ...moves]);
+		expect((await getWorkbook(server, id)).rev).toBe(31);
+		const lines = (await readFile(disk("d", "e", id, "changes.jsonl"), "utf8")).trim().split("\n");
+		expect(lines.map((line) => JSON.parse(line).rev)).toEqual(
+			Array.from({ length: 31 }, (_, index) => index + 1),
+		);
+		// No snapshot sync recreated a folder that had moved away.
+		expect((await readdir(disk())).sort()).toEqual(["b", "d"]);
+		expect(await readdir(disk("b"))).toEqual([]);
+	});
+
+	it("refuse to delete a folder that holds a workbook, and delete nothing", async () => {
+		const server = await start();
+		const id = await createIn(server, "keep");
+		const response = await api(server, "/api/folders/delete", { path: "keep" });
+		expect(response.status).toBe(409);
+		expect(existsSync(disk("keep", id, "changes.jsonl"))).toBe(true);
+		expect((await getWorkbook(server, id)).rev).toBe(1);
+	});
+
+	it("delete a folder that holds only a file from the operating system", async () => {
+		const server = await start();
+		expect((await api(server, "/api/folders", { path: "mac" })).status).toBe(201);
+		await writeFile(disk("mac", ".DS_Store"), "x");
+		expect((await api(server, "/api/folders/delete", { path: "mac" })).status).toBe(204);
+		expect(existsSync(disk("mac"))).toBe(false);
+
+		// Any other file still counts: the folder is not ours to empty.
+		expect((await api(server, "/api/folders", { path: "notes" })).status).toBe(201);
+		await writeFile(disk("notes", "todo.txt"), "x");
+		expect((await api(server, "/api/folders/delete", { path: "notes" })).status).toBe(409);
+		expect(existsSync(disk("notes", "todo.txt"))).toBe(true);
+	});
+
+	it("do not follow a symbolic link under workbooks/ to a place outside the data directory", async () => {
+		const outside = await mkdtemp(join(tmpdir(), "duo-seen-outside-"));
+		try {
+			await mkdir(join(outside, "x"));
+			const server = await start();
+			await createWorkbook(server);
+			await symlink(outside, disk("link"));
+
+			expect((await api(server, "/api/folders", { path: "link/sub" })).status).toBe(409);
+			expect((await api(server, "/api/workbooks", { title: "Leak", folder: "link" })).status).toBe(
+				409,
+			);
+			expect((await api(server, "/api/folders/delete", { path: "link/x" })).status).toBe(404);
+			expect((await api(server, "/api/folders/move", { from: "link/x", to: "y" })).status).toBe(
+				404,
+			);
+			expect((await readdir(outside)).sort()).toEqual(["x"]);
+			const library = (await (await api(server, "/api/workbooks")).json()) as { folders: string[] };
+			expect(library.folders).toEqual([]);
+		} finally {
+			await rm(outside, { recursive: true, force: true });
+		}
+	});
+
+	it("keep writing to the directory in use when a copy of the workbook appears elsewhere", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		await addRow(server, id, "before the copy");
+		// A person makes a backup copy inside the tree. It sorts before the original.
+		await mkdir(disk("0-backup"));
+		await cp(disk(id), disk("0-backup", id), { recursive: true });
+
+		const listed = (await (await api(server, "/api/workbooks")).json()) as {
+			workbooks: { id: string; folder: string }[];
+		};
+		expect(listed.workbooks.filter((workbook) => workbook.id === id)).toEqual([
+			expect.objectContaining({ folder: "" }),
+		]);
+		await addRow(server, id, "after the copy");
+		const lines = async (...path: string[]) =>
+			(await readFile(disk(...path, "changes.jsonl"), "utf8")).trim().split("\n").length;
+		expect(await lines(id)).toBe(3);
+		expect(await lines("0-backup", id)).toBe(2);
+	});
+
+	it("do not treat a directory as a workbook when its change log is a link", async () => {
+		const outside = await mkdtemp(join(tmpdir(), "duo-seen-outside-"));
+		try {
+			const target = join(outside, "log.jsonl");
+			await writeFile(target, "not a change log");
+			const server = await start();
+			await createWorkbook(server);
+			await mkdir(disk("planted-ab12"));
+			await symlink(target, disk("planted-ab12", "changes.jsonl"));
+
+			const listed = (await (await api(server, "/api/workbooks")).json()) as {
+				workbooks: { id: string }[];
+			};
+			expect(listed.workbooks.map((workbook) => workbook.id)).not.toContain("planted-ab12");
+			expect((await api(server, "/api/workbooks/planted-ab12")).status).toBe(404);
+			expect(await readFile(target, "utf8")).toBe("not a change log");
+		} finally {
+			await rm(outside, { recursive: true, force: true });
+		}
+	});
+
+	it("refuse a folder move that would nest its subfolders more than eight levels deep", async () => {
+		const server = await start();
+		expect((await api(server, "/api/folders", { path: "deep/1/2/3/4" })).status).toBe(201);
+		expect((await api(server, "/api/folders", { path: "target/1/2/3" })).status).toBe(201);
+		const moved = await api(server, "/api/folders/move", { from: "deep", to: "target/1/2/3/deep" });
+		expect(moved.status).toBe(400);
+		expect(existsSync(disk("deep", "1", "2", "3", "4"))).toBe(true);
+		// One level less fits.
+		expect(
+			(await api(server, "/api/folders/move", { from: "deep", to: "target/1/2/deep" })).status,
+		).toBe(200);
+		expect(existsSync(disk("target", "1", "2", "deep", "1", "2", "3", "4"))).toBe(true);
+	});
+
+	it("refuse a path that leaves workbooks/ and create nothing outside it", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		for (const path of ["../outside", "a/../../b", "..", "./x"]) {
+			expect((await api(server, "/api/folders", { path })).status).toBe(400);
+			expect((await api(server, "/api/workbooks", { title: "x", folder: path })).status).toBe(400);
+			expect((await api(server, `/api/workbooks/${id}/move`, { folder: path })).status).toBe(400);
+		}
+		await api(server, "/api/folders", { path: "inside" });
+		const outward = { from: "inside", to: "../../escaped" };
+		expect((await api(server, "/api/folders/move", outward)).status).toBe(400);
+		expect((await readdir(dataDir)).sort()).toEqual(["server.lock", "token", "workbooks"]);
+		expect((await readdir(disk())).sort()).toEqual(["inside", id].sort());
+	});
+
+	it("find a workbook that was moved with the file system while the server runs", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		await addRow(server, id, "before");
+		await mkdir(disk("moved by hand"));
+		await rename(disk(id), disk("moved by hand", id));
+
+		const listed = await library(server);
+		expect(listed.folders).toEqual(["moved by hand"]);
+		expect(listed.workbooks).toMatchObject([{ id, folder: "moved by hand" }]);
+		await addRow(server, id, "after");
+		expect(await lastLine(disk("moved by hand", id, "changes.jsonl"))).toMatchObject({ rev: 3 });
+	});
+
+	it("send a library event on /api/events and on the stream of a workbook", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const streams = [
+			await fetch(`${server.base}/api/events`),
+			await fetch(`${server.base}/api/workbooks/${id}/events`),
+		];
+		expect((await api(server, "/api/folders", { path: "new" })).status).toBe(201);
+		for (const stream of streams) {
+			const reader = stream.body?.getReader();
+			if (reader === undefined) throw new Error("The event stream has no body.");
+			let text = "";
+			while (!/event: library\ndata: \{\}\n\n/.test(text)) {
+				const chunk = await reader.read();
+				if (chunk.done) break;
+				text += new TextDecoder().decode(chunk.value);
+			}
+			await reader.cancel();
+			expect(text).toContain("event: library\ndata: {}\n\n");
+		}
+	});
+
+	it("are given to list_workbooks and create_workbook over MCP", async () => {
+		const server = await start();
+		const rootId = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const created = textOf(
+			await client.callTool({
+				name: "create_workbook",
+				arguments: { title: "Cells", folder: "research/batteries", reason: "Start the research" },
+			}),
+		);
+		const id = /workbook (\S+)/.exec(created)?.[1] ?? "";
+		expect(created).toContain(" in /research/batteries | rev 1");
+		expect(existsSync(disk("research", "batteries", id, "changes.jsonl"))).toBe(true);
+
+		const inResearch = textOf(
+			await client.callTool({ name: "list_workbooks", arguments: { folder: "research" } }),
+		);
+		expect(inResearch).toContain(`${id} | Cells | /research/batteries | rev 1`);
+		expect(inResearch).not.toContain(rootId);
+		const all = textOf(await client.callTool({ name: "list_workbooks", arguments: {} }));
+		expect(all).toContain(`${rootId} | Competitors | / | rev 1`);
+		const other = await client.callTool({ name: "list_workbooks", arguments: { folder: "other" } });
+		expect(textOf(other)).toBe("No workbooks in /other.");
+		const overview = textOf(
+			await client.callTool({ name: "get_workbook", arguments: { workbook: id } }),
+		);
+		expect(overview).toContain("| folder /research/batteries |");
+		const bad = await client.callTool({
+			name: "create_workbook",
+			arguments: { title: "x", folder: "../out", reason: "Try a bad folder" },
+		});
+		expect(bad.isError).toBe(true);
+		await client.close();
 	});
 });

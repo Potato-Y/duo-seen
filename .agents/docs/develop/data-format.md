@@ -8,13 +8,16 @@ This is the reference for the files in a data directory. The format is a public 
 <data-dir>/
 	server.lock                 the running server: { "pid", "host", "port", "startedAt" }
 	token                       the access token, mode 0600, created on first start
-	workbooks/<workbook-id>/    one folder per workbook
+	workbooks/                  the tree of folders and workbooks (ADR 0013)
+		<folder>/.../<workbook-id>/   a workbook, at any depth
 	trash/<workbook-id>-<ts>/   a deleted workbook folder, moved here unchanged
 ```
 
 The server refreshes the modification time of `server.lock` every 5 seconds. A second server on the same host refuses to start while the first process is alive. A server on another host or in another container refuses to start while the lock was refreshed in the last 15 seconds.
 
-A workbook id is the folder name. It matches `^[\p{L}\p{N}][\p{L}\p{N}-]{0,63}$` in Unicode NFC. The server builds it from the title and four random characters. Copying a folder under a new name duplicates the workbook.
+A directory under `workbooks/` that holds a regular file `changes.jsonl` is a workbook. The server ignores symbolic links there. A directory that holds neither `changes.jsonl` nor `workbook.json` is a folder, and it can hold workbooks and folders. A folder path is its names joined by `/`, and the root is the empty path. `FolderPathSchema` in `packages/core` defines a valid name: at most 60 characters, none of `/ \ : * ? " < > |`, no control character, no period at the start or the end, and at most 8 levels deep.
+
+A workbook id is the name of its directory and is unique in the whole tree. Moving a workbook renames its directory and changes nothing inside it. It matches `^[\p{L}\p{N}][\p{L}\p{N}-]{0,63}$` in Unicode NFC. The server builds it from the title and four random characters. Copying a folder under a new name duplicates the workbook.
 
 ## Workbook folder
 

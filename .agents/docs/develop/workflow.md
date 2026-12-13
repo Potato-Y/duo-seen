@@ -23,6 +23,8 @@ Run these from the repository root.
 | `npm run check` | Runs Biome and the TypeScript compiler on every package. |
 | `npm run fix` | Applies Biome's safe fixes and formatting. |
 
+`npm run build` replaces the files that a running server serves, but not the code of that server process. Restart the server after a build: stop it, then `npm start`. Until then a page shows a warning that it and the server are from different versions.
+
 ## Before you call a task done
 
 1. `npm run check` and `npm test` pass.
@@ -32,7 +34,7 @@ Run these from the repository root.
 
 ## The browser check
 
-`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the export links, the layout at two widths, and that the browser reports no error.
+`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the row page, the body editor and its raw mode, the folder tree, the export links and the HTML export, the layout at two widths, and that the browser reports no error.
 
 - It needs Firefox. Set `DUO_SEEN_E2E_BROWSER` to the binary when it is not at `/usr/bin/firefox`.
 - It tests `apps/server/dist`, not the source. Build first.

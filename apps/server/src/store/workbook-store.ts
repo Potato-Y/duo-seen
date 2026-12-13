@@ -3,6 +3,7 @@ import {
 	type Change,
 	DomainError,
 	type Draft,
+	type FolderPath,
 	notFound,
 	replay,
 	type Workbook,
@@ -10,16 +11,23 @@ import {
 } from "@duo-seen/core";
 import {
 	createWorkbookDir,
-	hasWorkbook,
-	listWorkbookIds,
+	deleteFolder,
+	isWorkbookAt,
 	logFile,
+	makeFolder,
+	moveFolder,
 	moveToTrash,
+	moveWorkbookDir,
+	readTree,
+	type Tree,
 	workbookDir,
 } from "../storage/data-dir.ts";
 import { appendChange, readLog } from "../storage/log.ts";
 import { syncSnapshot } from "../storage/snapshot.ts";
 
 export type ChangeListener = (change: Change) => void;
+/** Called when the tree of folders and workbooks changes. */
+export type LibraryListener = () => void;
 
 /** What a write sees: the current state and every change so far. */
 export type History = { readonly state: Workbook; readonly changes: readonly Change[] };
@@ -43,13 +51,94 @@ type Entry = {
 	readonly listeners: Set<ChangeListener>;
 };
 
+/**
+ * Work inside a workbook folder shares the tree. A change to the tree waits for that work and
+ * runs alone, so no folder moves while a write is between `prepare` and the end of its snapshot
+ * sync (ADR 0013). Never take it while holding it: a waiting change would wait forever.
+ */
+function createTreeLock() {
+	let sharing = 0;
+	let drained: (() => void) | undefined;
+	/** Set while a change to the tree waits or runs. */
+	let gate: Promise<void> | undefined;
+	let tail: Promise<unknown> = Promise.resolve();
+
+	async function shared<T>(run: () => Promise<T>): Promise<T> {
+		while (gate !== undefined) await gate;
+		sharing += 1;
+		try {
+			return await run();
+		} finally {
+			sharing -= 1;
+			if (sharing === 0) drained?.();
+		}
+	}
+
+	function exclusive<T>(run: () => Promise<T>): Promise<T> {
+		const result = tail.then(async () => {
+			let open = () => {};
+			gate = new Promise<void>((resolve) => {
+				open = resolve;
+			});
+			try {
+				if (sharing > 0) {
+					await new Promise<void>((resolve) => {
+						drained = resolve;
+					});
+				}
+				return await run();
+			} finally {
+				drained = undefined;
+				gate = undefined;
+				open();
+			}
+		});
+		tail = result.catch(() => undefined);
+		return result;
+	}
+
+	return { shared, exclusive };
+}
+
 /** Workbook state in memory, one write queue per workbook, and the subscribers to its changes. */
 export class WorkbookStore {
 	readonly #dataDir: string;
 	readonly #entries = new Map<WorkbookId, Promise<Entry>>();
+	readonly #lock = createTreeLock();
+	readonly #libraryListeners = new Set<LibraryListener>();
+	/** Where each workbook was at the last read of the tree. */
+	#folders = new Map<WorkbookId, FolderPath>();
 
 	constructor(dataDir: string) {
 		this.#dataDir = dataDir;
+	}
+
+	async #readTree(): Promise<Tree> {
+		const tree = await readTree(this.#dataDir);
+		// A person may keep a copy of a workbook directory elsewhere in the tree. A workbook stays
+		// where the server already uses it for as long as that directory is there, so its writes
+		// never switch to the copy.
+		for (const [id, known] of this.#folders) {
+			const found = tree.workbooks.get(id);
+			if (found !== undefined && found !== known && isWorkbookAt(this.#dataDir, known, id)) {
+				tree.workbooks.set(id, known);
+			}
+		}
+		this.#folders = tree.workbooks;
+		return tree;
+	}
+
+	/** The folder of a workbook now. A person may have moved it outside the app. */
+	async #locate(id: WorkbookId): Promise<FolderPath> {
+		const known = this.#folders.get(id);
+		if (known !== undefined && isWorkbookAt(this.#dataDir, known, id)) return known;
+		const found = (await this.#readTree()).workbooks.get(id);
+		if (found === undefined) throw notFound(`Unknown workbook "${id}".`);
+		return found;
+	}
+
+	async #dir(id: WorkbookId): Promise<string> {
+		return workbookDir(this.#dataDir, await this.#locate(id), id);
 	}
 
 	#load(id: WorkbookId): Promise<Entry> {
@@ -63,57 +152,77 @@ export class WorkbookStore {
 		return entry;
 	}
 
-	async #read(id: WorkbookId): Promise<Entry> {
-		if (!hasWorkbook(this.#dataDir, id)) throw notFound(`Unknown workbook "${id}".`);
-		const changes = await readLog(logFile(this.#dataDir, id));
-		const state = replay(id, changes);
-		const entry: Entry = {
-			state,
-			changes,
-			synced: undefined,
-			tail: Promise.resolve(),
-			listeners: new Set(),
-		};
-		await this.#sync(id, entry);
-		return entry;
+	#read(id: WorkbookId): Promise<Entry> {
+		return this.#lock.shared(async () => {
+			const dir = await this.#dir(id);
+			const changes = await readLog(logFile(dir));
+			const state = replay(id, changes);
+			const entry: Entry = {
+				state,
+				changes,
+				synced: undefined,
+				tail: Promise.resolve(),
+				listeners: new Set(),
+			};
+			await this.#sync(dir, entry);
+			return entry;
+		});
 	}
 
-	async #sync(id: WorkbookId, entry: Entry): Promise<void> {
+	async #sync(dir: string, entry: Entry): Promise<void> {
 		const state = entry.state;
 		try {
-			await syncSnapshot(workbookDir(this.#dataDir, id), state, entry.synced);
+			await syncSnapshot(dir, state, entry.synced);
 			entry.synced = state;
 		} catch (error) {
 			// The change is in the log already. The next sync rewrites what this one missed.
-			console.error(`Could not write the generated files of ${id}:`, error);
+			console.error(`Could not write the generated files of ${state.id}:`, error);
 		}
+	}
+
+	#libraryChanged(): void {
+		for (const listener of this.#libraryListeners) listener();
 	}
 
 	async get(id: WorkbookId): Promise<History> {
 		return this.#load(id);
 	}
 
-	// shortcut: listing loads every workbook into memory, fine for hundreds of workbooks; keep a summary file when lists get slow.
-	async list(): Promise<Workbook[]> {
-		const ids = await listWorkbookIds(this.#dataDir);
-		const results = await Promise.allSettled(ids.map((id) => this.#load(id)));
-		return results.flatMap((result) => {
-			if (result.status === "fulfilled") return [result.value.state];
-			// One damaged log must not hide the other workbooks. Opening it reports the error.
-			console.error(result.reason);
-			return [];
-		});
+	/** The folder that holds the workbook. */
+	locate(id: WorkbookId): Promise<FolderPath> {
+		return this.#lock.shared(() => this.#locate(id));
 	}
 
-	/** Writes revision 1 of a new workbook. Throws `conflict` when the folder exists. */
-	async create(id: WorkbookId, build: (ts: string) => ChangeDraft): Promise<Workbook> {
+	// shortcut: listing loads every workbook into memory, fine for hundreds of workbooks; keep a summary file when lists get slow.
+	/** Reads the tree again, so a reorganization made outside the app shows up. */
+	async list(): Promise<{
+		folders: FolderPath[];
+		workbooks: { state: Workbook; folder: FolderPath }[];
+	}> {
+		const tree = await this.#lock.shared(() => this.#readTree());
+		const located = [...tree.workbooks];
+		const results = await Promise.allSettled(located.map(([id]) => this.#load(id)));
+		const workbooks = results.flatMap((result, index) => {
+			const folder = located[index]?.[1];
+			if (result.status === "fulfilled" && folder !== undefined) {
+				return [{ state: result.value.state, folder }];
+			}
+			// One damaged log must not hide the other workbooks. Opening it reports the error.
+			if (result.status === "rejected") console.error(result.reason);
+			return [];
+		});
+		return { folders: tree.folders, workbooks };
+	}
+
+	/** Writes revision 1 of a new workbook in `folder`. Throws `conflict` when the id is taken. */
+	async create(
+		id: WorkbookId,
+		folder: FolderPath,
+		build: (ts: string) => ChangeDraft,
+	): Promise<Workbook> {
 		const ts = new Date().toISOString();
 		const change = changeOf(1, ts, build(ts));
 		const state = replay(id, [change]);
-		if (!(await createWorkbookDir(this.#dataDir, id))) {
-			throw new DomainError("conflict", `A workbook with the id "${id}" exists already.`);
-		}
-		await appendChange(logFile(this.#dataDir, id), change);
 		const entry: Entry = {
 			state,
 			changes: [change],
@@ -121,8 +230,18 @@ export class WorkbookStore {
 			tail: Promise.resolve(),
 			listeners: new Set(),
 		};
-		this.#entries.set(id, Promise.resolve(entry));
-		await this.#sync(id, entry);
+		await this.#lock.exclusive(async () => {
+			const seen = (await this.#readTree()).workbooks.get(id);
+			if (seen !== undefined) {
+				throw new DomainError("conflict", `A workbook with the id "${id}" exists already.`);
+			}
+			const dir = await createWorkbookDir(this.#dataDir, folder, id);
+			await appendChange(logFile(dir), change);
+			this.#folders.set(id, folder);
+			this.#entries.set(id, Promise.resolve(entry));
+			await this.#sync(dir, entry);
+		});
+		this.#libraryChanged();
 		return state;
 	}
 
@@ -135,19 +254,23 @@ export class WorkbookStore {
 		build: (history: History) => ChangeDraft | null,
 	): Promise<Change | null> {
 		const entry = await this.#load(id);
-		const run = entry.tail.then(async () => {
-			if (!hasWorkbook(this.#dataDir, id)) throw notFound(`Unknown workbook "${id}".`);
-			const draft = build(entry);
-			if (draft === null || draft.ops.length === 0) return null;
-			const change = changeOf(entry.state.rev + 1, new Date().toISOString(), draft);
-			const state = applyChange(entry.state, change);
-			await appendChange(logFile(this.#dataDir, id), change);
-			entry.state = state;
-			entry.changes.push(change);
-			await this.#sync(id, entry);
-			for (const listener of entry.listeners) listener(change);
-			return change;
-		});
+		const run = entry.tail.then(() =>
+			this.#lock.shared(async () => {
+				const dir = await this.#dir(id);
+				const draft = build(entry);
+				if (draft === null || draft.ops.length === 0) return null;
+				const change = changeOf(entry.state.rev + 1, new Date().toISOString(), draft);
+				const state = applyChange(entry.state, change);
+				await appendChange(logFile(dir), change);
+				const retitled = state.title !== entry.state.title;
+				entry.state = state;
+				entry.changes.push(change);
+				await this.#sync(dir, entry);
+				for (const listener of entry.listeners) listener(change);
+				if (retitled) this.#libraryChanged();
+				return change;
+			}),
+		);
 		entry.tail = run.catch(() => undefined);
 		return run;
 	}
@@ -167,14 +290,53 @@ export class WorkbookStore {
 		return () => entry.listeners.delete(listener);
 	}
 
+	/** Calls `listener` whenever the tree of folders and workbooks changes. Returns the function that stops it. */
+	onLibrary(listener: LibraryListener): () => void {
+		this.#libraryListeners.add(listener);
+		return () => this.#libraryListeners.delete(listener);
+	}
+
 	/** Moves the workbook folder to the trash after the writes in its queue. */
 	async delete(id: WorkbookId): Promise<void> {
 		const entry = await this.#load(id);
-		const run = entry.tail.then(async () => {
-			await moveToTrash(this.#dataDir, id, new Date().toISOString());
-			this.#entries.delete(id);
-		});
+		const run = entry.tail.then(() =>
+			this.#lock.exclusive(async () => {
+				await moveToTrash(this.#dataDir, await this.#locate(id), id, new Date().toISOString());
+				this.#entries.delete(id);
+			}),
+		);
 		entry.tail = run.catch(() => undefined);
 		await run;
+		this.#libraryChanged();
+	}
+
+	/** Moves a workbook into `folder`. Its next write resolves the new folder. */
+	async moveWorkbook(id: WorkbookId, folder: FolderPath): Promise<void> {
+		await this.#lock.exclusive(async () => {
+			await moveWorkbookDir(this.#dataDir, id, await this.#locate(id), folder);
+			this.#folders.set(id, folder);
+		});
+		this.#libraryChanged();
+	}
+
+	/** Creates a folder and its missing parents. Throws `conflict` when it exists. */
+	async createFolder(folder: FolderPath): Promise<void> {
+		await this.#lock.exclusive(async () => {
+			if (!(await makeFolder(this.#dataDir, folder))) {
+				throw new DomainError("conflict", `The folder /${folder} exists already.`);
+			}
+		});
+		this.#libraryChanged();
+	}
+
+	/** Renames or moves a folder. The workbooks inside resolve their new folder at their next use. */
+	async moveFolder(from: FolderPath, to: FolderPath): Promise<void> {
+		await this.#lock.exclusive(() => moveFolder(this.#dataDir, from, to));
+		this.#libraryChanged();
+	}
+
+	async deleteFolder(folder: FolderPath): Promise<void> {
+		await this.#lock.exclusive(() => deleteFolder(this.#dataDir, folder));
+		this.#libraryChanged();
 	}
 }

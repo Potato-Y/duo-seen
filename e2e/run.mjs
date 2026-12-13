@@ -158,6 +158,19 @@ try {
 		policy.includes("default-src 'self'"),
 	);
 	check("the list shows the workbook", await has("main a", "전기차 배터리 시장 조사"));
+	// The page and the server are from one build, so the page shows no warning about it.
+	const builds = await page.evaluate(async () => ({
+		page: document.querySelector("script[type=module][src]").getAttribute("src").split("/").at(-1),
+		server: (await fetch("/api/session").then((r) => r.json())).web,
+		warning: [...document.querySelectorAll("[role=alert]")].some((el) =>
+			el.textContent.includes("버전이 다릅니다"),
+		),
+	}));
+	check(
+		"the server reports the web build that the page runs, and the page shows no version warning",
+		builds.page === builds.server && !builds.warning,
+		JSON.stringify(builds),
+	);
 
 	// The create button works without a title. It used to be disabled and silent.
 	await page.click("main form button[type=submit]");
@@ -334,13 +347,309 @@ try {
 		hrefs.map((href) => fetch(`${base}${href}`).then((r) => r.status)),
 	);
 	check(
-		"the export menu offers XLSX and CSV, and both download",
-		hrefs.some((h) => h.endsWith("/export.xlsx")) &&
-			hrefs.some((h) => h.endsWith("/export.csv")) &&
-			statuses.every((s) => s === 200),
+		"the export menu offers XLSX, CSV, HTML, and the HTML zip, and all download",
+		["/export.xlsx", "/export.csv", "/export.html?lang=ko", "/export-html.zip?lang=ko"].every(
+			(end) => hrefs.some((h) => h.endsWith(end)),
+		) && statuses.every((s) => s === 200),
 		`${hrefs.join(" ")} ${statuses.join(",")}`,
 	);
+	const htmlHref = hrefs.find((h) => h.includes("/export.html"));
+	const exported = await fetch(`${base}${htmlHref}`).then((r) => r.text());
+	check(
+		"the HTML export holds the table and the row body, in the page language",
+		exported.includes("LG에너지솔루션 요약") &&
+			exported.includes("<th>회사</th>") &&
+			exported.includes("3 행"),
+	);
 	await page.keyboard.press("Escape");
+
+	// The row page: one row in the middle of the workbook, on the same live store.
+	const clickText = async (selector, text) => {
+		const handle = await page.evaluateHandle(
+			(s, t) => [...document.querySelectorAll(s)].find((el) => el.textContent.trim() === t),
+			selector,
+			text,
+		);
+		if (handle.asElement() === null) throw new Error(`No ${selector} with the text ${text}`);
+		await handle.asElement().click();
+	};
+	// The field `selector` of the editor block whose legend is `legend`.
+	const fillBlock = async (legend, selector, text) => {
+		const handle = await page.evaluateHandle(
+			(l, s) =>
+				[...document.querySelectorAll("main fieldset")]
+					.find((f) => f.querySelector(":scope > legend")?.textContent === l)
+					?.querySelector(s),
+			legend,
+			selector,
+		);
+		if (handle.asElement() === null) throw new Error(`No block ${legend} with ${selector}`);
+		await handle.asElement().click();
+		await page.keyboard.down("Control");
+		await page.keyboard.press("a");
+		await page.keyboard.up("Control");
+		await page.keyboard.type(text);
+	};
+	await page.click('button[aria-label="\\"LG에너지솔루션\\" 열기"]');
+	const pageLink = await page.waitForSelector('aside a[aria-label="페이지로 열기"]');
+	const rowHref = await pageLink.evaluate((a) => a.getAttribute("href"));
+	await pageLink.click();
+	const onRowPage = await page
+		.waitForFunction((href) => location.pathname === href, { timeout: 6000 }, rowHref)
+		.then(
+			() => true,
+			() => false,
+		);
+	check(
+		"the panel link opens the row page with its fields and body, beside the sidebar and header",
+		/^\/w\/[^/]+\/r\/s\d+\/r\d+$/.test(rowHref) &&
+			onRowPage &&
+			(await has("main h1", "LG에너지솔루션")) &&
+			(await has("main td", "폴란드")) &&
+			(await has("nav a[aria-current=page]", "전기차 배터리 시장 조사")) &&
+			(await has("header", "전기차 배터리 시장 조사")),
+		rowHref,
+	);
+	const columnWidth = await page.$eval("main article", (el) => el.getBoundingClientRect().width);
+	check("the row page is a reading column", columnWidth <= 860, String(columnWidth));
+	const [, rowSheetId, rowId] = /\/r\/([^/]+)\/([^/]+)$/.exec(rowHref) ?? [];
+	await call("write_body", {
+		workbook: id,
+		sheet: "제조사",
+		row_id: rowId,
+		body: {
+			...BODY,
+			elements: {
+				...BODY.elements,
+				heading: { type: "Heading", props: { text: "에이전트가 고친 요약", level: 2 } },
+			},
+		},
+		reason: "요약 제목 수정",
+	});
+	check(
+		"an agent's change to the body appears on the row page without a reload",
+		await has("main h4", "에이전트가 고친 요약"),
+	);
+
+	await clickText("main button", "본문 편집");
+	await fillBlock("제목", "input", "사람이 고친 요약");
+	await page.click('main button[aria-label="제목 뒤에 블록 추가"]');
+	await clickMenuItem(/^문단$/);
+	await fillBlock("문단", "textarea", "새로 쓴 문단");
+	await page.click('main button[aria-label="강조 상자 삭제"]');
+	await clickText("main button", "저장");
+	check(
+		"a heading edited in the body editor is saved and rendered",
+		await has("main h4", "사람이 고친 요약"),
+	);
+	check(
+		"a block added in the editor is rendered, and a removed one is gone",
+		(await has("main p", "새로 쓴 문단")) && (await gone("main", "잠정치입니다.")),
+	);
+
+	await clickText("main button", "본문 편집");
+	await fillBlock("제목", "input", "JSON에서 볼 제목");
+	await clickText("main button", "JSON");
+	const raw = await page
+		.waitForSelector('main textarea[aria-label="본문 JSON"]')
+		.then((textarea) => textarea.evaluate((el) => el.value));
+	check(
+		"the JSON mode shows the draft with the text edited in the editor",
+		JSON.parse(raw).elements.heading.props.text === "JSON에서 볼 제목",
+	);
+	await clickText("main button", "편집기");
+	await page.click('main button[aria-label="묶음 안에 블록 추가"]');
+	await clickMenuItem(/^링크$/);
+	await fillBlock("링크", "label:nth-of-type(2) input", "javascript:alert(1)");
+	await clickText("main button", "저장");
+	check(
+		"saving a link whose address is not allowed shows the validation message",
+		await has("main [role=alert]", "href"),
+	);
+	await call("write_body", {
+		workbook: id,
+		sheet: "제조사",
+		row_id: rowId,
+		body: BODY,
+		reason: "원래 본문으로 되돌림",
+	});
+	check(
+		"a change to the body while a draft is open is announced, and the draft stays",
+		(await has("main [role=status]", "편집하는 동안")) &&
+			(await page.$$eval("main fieldset legend", (legends) =>
+				legends.some((legend) => legend.textContent === "링크"),
+			)),
+	);
+	await clickText("main button", "취소");
+	check(
+		"cancel discards the draft and shows the stored body",
+		(await has("main h4", "LG에너지솔루션 요약")) && (await gone("main", "JSON에서 볼 제목")),
+	);
+
+	// The raw mode: JSON that is not a body cannot go to the editor, and valid JSON can be saved.
+	const typeJson = async (text) => {
+		await page.click('main textarea[aria-label="본문 JSON"]');
+		await page.keyboard.down("Control");
+		await page.keyboard.press("a");
+		await page.keyboard.up("Control");
+		await page.keyboard.press("Backspace");
+		await page.keyboard.type(text);
+	};
+	await clickText("main button", "본문 편집");
+	await clickText("main button", "JSON");
+	await page.waitForSelector('main textarea[aria-label="본문 JSON"]');
+	await typeJson('{"root":"a","elements":{"a":{"type":"Stack","props":{},"children":["a"]}}}');
+	await clickText("main button", "편집기");
+	check(
+		"JSON whose elements form a cycle stays in the raw mode with a message",
+		(await page.waitForSelector("main [role=alert]", { timeout: 3000 }).then(
+			() => true,
+			() => false,
+		)) && (await page.$('main textarea[aria-label="본문 JSON"]')) !== null,
+	);
+	await typeJson("{ not json");
+	await clickText("main button", "저장");
+	check(
+		"JSON that does not parse is not saved",
+		(await has("main [role=alert]", "")) &&
+			(await page.$('main textarea[aria-label="본문 JSON"]')) !== null,
+	);
+	await typeJson(
+		'{"root":"t","elements":{"t":{"type":"Text","props":{"text":"raw 방식으로 저장한 문단"}}}}',
+	);
+	await clickText("main button", "저장");
+	check(
+		"a body saved from the raw mode is rendered",
+		await has("main p", "raw 방식으로 저장한 문단"),
+	);
+	await call("write_body", {
+		workbook: id,
+		sheet: "제조사",
+		row_id: rowId,
+		body: BODY,
+		reason: "본문을 원래대로 복구",
+	});
+	check(
+		"the page shows the body that the agent wrote back",
+		await has("main h4", "LG에너지솔루션 요약"),
+	);
+
+	await page.goto(`${base}/w/${encodeURIComponent(id)}/r/${rowSheetId}/r3`);
+	check("a row page opened by its address shows the row", await has("main h1", "파나소닉"));
+	await call("delete_rows", {
+		workbook: id,
+		sheet: "제조사",
+		row_ids: ["r3"],
+		reason: "파나소닉 삭제",
+	});
+	check(
+		"a row deleted while its page is open shows a message and the link back",
+		(await has("main p", "이 행은 더 이상 존재하지 않습니다.")) &&
+			(await has("main a", "표로 돌아가기")),
+	);
+	await clickText("main a", "표로 돌아가기");
+	check(
+		"the link back shows the table again",
+		(await has(".rdg-row", "LG에너지솔루션")) && (await gone(".rdg-row", "파나소닉")),
+	);
+
+	// Folders:an agent creates a workbook in a folder, and the sidebar shows it without a reload.
+	await call("create_workbook", {
+		title: "폴더 안의 조사",
+		folder: "연구/배터리",
+		reason: "폴더에 workbook 생성",
+	});
+	check("the sidebar shows a folder that an agent created", await has("nav", "연구"));
+	for (const name of ["연구", "배터리"]) {
+		const toggle = await page.evaluateHandle(
+			(text) =>
+				[...document.querySelectorAll("nav button[aria-expanded=false]")].find(
+					(button) => button.textContent.trim() === text,
+				),
+			name,
+		);
+		if (toggle.asElement() !== null) await toggle.asElement().click();
+		await sleep(200);
+	}
+	check("the workbook inside the folders is listed", await has("nav a", "폴더 안의 조사"));
+	const current = await page.$eval("nav a[aria-current=page]", (link) => link.textContent.trim());
+	check("the sidebar marks the open workbook", current === "전기차 배터리 시장 조사", current);
+	const inFolder = await page.evaluateHandle(() =>
+		[...document.querySelectorAll("nav a")].find((a) => a.textContent.includes("폴더 안의 조사")),
+	);
+	await inFolder.asElement().click();
+	check(
+		"a click in the sidebar opens the other workbook",
+		(await has("header", "폴더 안의 조사")) &&
+			(await has("nav a[aria-current=page]", "폴더 안의 조사")),
+	);
+	const library = await fetch(`${base}/api/workbooks`).then((r) => r.json());
+	check(
+		"the listing has the folders and the folder of each workbook",
+		library.folders.includes("연구/배터리") &&
+			library.workbooks.some((w) => w.title === "폴더 안의 조사" && w.folder === "연구/배터리"),
+	);
+
+	// The person manages folders in the page: create, a refused name, a workbook inside, move,
+	// rename, and delete.
+	const dialogInput = () => page.waitForSelector("[role=dialog] input");
+	const folderMenu = async (name, item) => {
+		await page.click(`nav button[aria-label="\\"${name}\\" 폴더 옵션"]`);
+		await clickMenuItem(item);
+	};
+	const libraryNow = () => fetch(`${base}/api/workbooks`).then((r) => r.json());
+	await page.click('nav button[aria-label="새 폴더"]');
+	await (await dialogInput()).type("a/b");
+	check(
+		"a folder name with a slash is refused in Korean before it is sent",
+		await has("[role=dialog]", "문자를 쓸 수 없습니다"),
+	);
+	await page.keyboard.down("Control");
+	await page.keyboard.press("a");
+	await page.keyboard.up("Control");
+	await page.keyboard.type("자료");
+	await page.keyboard.press("Enter");
+	check("a folder that the person creates appears in the sidebar", await has("nav", "자료"));
+
+	await folderMenu("자료", /이 폴더에 새 워크북/);
+	check(
+		"a workbook created from the folder menu opens",
+		await has("nav a[aria-current=page]", "제목 없는 워크북"),
+	);
+	const made = (await libraryNow()).workbooks.find((w) => w.folder === "자료");
+	check("the new workbook is in that folder", made !== undefined, JSON.stringify(made?.folder));
+
+	const ownMenu = await page.evaluateHandle(() =>
+		document
+			.querySelector("nav a[aria-current=page]")
+			.closest("li")
+			.querySelector("button[aria-haspopup]"),
+	);
+	await ownMenu.asElement().click();
+	await clickMenuItem(/다른 폴더로 이동/);
+	await page.waitForSelector("[role=dialog]");
+	await clickText("[role=dialog] button", "연구");
+	await sleep(500);
+	check(
+		"the move dialog moves the workbook, and its page stays open",
+		(await libraryNow()).workbooks.find((w) => w.id === made?.id)?.folder === "연구" &&
+			(await has("nav a[aria-current=page]", "제목 없는 워크북")),
+	);
+
+	await folderMenu("자료", /이름 바꾸기/);
+	const renameInput = await dialogInput();
+	await renameInput.click({ count: 3 });
+	await page.keyboard.type("보관");
+	await page.keyboard.press("Enter");
+	check(
+		"a renamed folder shows its new name",
+		(await has("nav", "보관")) && (await gone("nav", "자료")),
+	);
+	await folderMenu("보관", /폴더 삭제/);
+	check(
+		"an empty folder is deleted from the sidebar and from the server",
+		(await gone("nav", "보관")) && !(await libraryNow()).folders.includes("보관"),
+	);
 
 	await page.setViewport({ width: 1000, height: 800 });
 	await sleep(400);

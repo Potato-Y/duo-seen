@@ -35,6 +35,8 @@ One file per concept. No subfolders until a concept needs more than three files.
 | `summary.ts` | `summarizeChange`: a change as short text, given message templates. |
 | `names.ts` | `collectNames`: the display names that a change records. `rowLabel`. |
 | `ids.ts` | `slugify`, `workbookIdFrom`. |
+| `folders.ts` | `FolderPathSchema` and the helpers for folder paths. |
+| `tokens.ts` | `estimateTokens`: the size of a text for an agent. |
 | `access.ts` | `Role`, `Action`, `can`. |
 | `errors.ts` | `DomainError` and its codes. |
 | `index.ts` | The public API of the package. |
@@ -51,7 +53,7 @@ Folders follow the layers of a request.
 | `service/` | `WorkbookService`: the functions that routes and tools call. Role checks. | `store/`, `export/`, core |
 | `store/` | `WorkbookStore`: state in memory, the write queue, subscribers. | `storage/`, core |
 | `storage/` | File system code: the log, the snapshot, the lock, the workbook list. | core |
-| `export/` | XLSX export. CSV export is `sheetToCsv` from core. | core |
+| `export/` | XLSX export, HTML export (`html.ts`), and the zip writer (`zip.ts`). CSV export is `sheetToCsv` from core. | core |
 
 A folder imports only from the folders named in its row. `mcp/` is the only folder that imports the MCP SDK. `storage/` is the only folder that imports `node:fs`.
 
@@ -61,11 +63,11 @@ Folders follow features.
 
 | Folder | Contents |
 | --- | --- |
-| `app/` | The entry point, the router, the page shells. |
-| `features/workbook-list/` | The list of workbooks, create and delete. |
+| `app/` | The entry point, the router, the page shells. `workbook-shell.tsx` holds the left sidebar and stays mounted while the workbook changes. |
+| `features/library/` | The tree of folders and workbooks: the home page and the left sidebar of the workbook page. Create, move, rename, and delete. |
 | `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. |
 | `features/grid/` | The table, one renderer and one editor per column type, the column menu. |
-| `features/row-detail/` | The row panel and the body renderer. |
+| `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |
 | `features/timeline/` | The timeline panel, description editing, restore. |
 | `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. |
 
@@ -79,7 +81,7 @@ Folders follow features.
 | --- | --- |
 | A column type | `COLUMN_TYPES` in `model.ts`, one case in `parseCell` and one in `formatCell`, one renderer and one editor in `apps/web/src/features/grid/`. |
 | An operation kind | `ops.ts`, `apply.ts`, `prepare.ts`, `diff.ts`, `summary.ts`, the fixture log, and `data-format.md`. |
-| A body component | The catalog in `packages/core/src/body.ts` and the component in `apps/web/src/features/row-detail/`. |
+| A body component | The catalog in `packages/core/src/body.ts`, the component in `apps/web/src/features/row-detail/`, and the HTML form in `apps/server/src/export/html.ts`. |
 | An HTTP route | `apps/server/src/http/`, a function in `service/`, and `http-api.md`. |
 | An MCP tool | `apps/server/src/mcp/`, the same service function as the HTTP route, and `mcp-tools.md`. |
 

@@ -23,8 +23,13 @@ This is the reference for the routes that the web client uses. The server serves
 
 | Method and path | Body | Returns |
 | --- | --- | --- |
-| `GET /api/workbooks` | | `WorkbookSummary[]`: `id`, `title`, `rev`, `updatedAt`, and per sheet `id`, `name`, `rows`. |
-| `POST /api/workbooks` | `{ title }` | 201 and the new `Workbook`. It has one sheet with one text column. |
+| `GET /api/workbooks` | | `{ folders, workbooks }`. `folders` is every folder path, sorted, empty folders included. `workbooks` is `WorkbookSummary[]`: `id`, `title`, `folder`, `rev`, `updatedAt`, and per sheet `id`, `name`, `rows`. |
+| `POST /api/workbooks` | `{ title, folder? }` | 201 and the new `Workbook`. It has one sheet with one text column. A missing folder on the path is created. |
+| `POST /api/workbooks/:id/move` | `{ folder }` | `{ folder }`. Moves the workbook. A missing folder on the path is created. 409 when it is already there. |
+| `POST /api/folders` | `{ path }` | 201 and `{ path }`. Creates the folder and its missing parents. 409 when it exists. |
+| `POST /api/folders/move` | `{ from, to }` | `{ path }`. Renames or moves a folder. `to` is the whole new path, and its missing parents are created. 409 when `to` exists. 400 when `to` is `from` or inside it, or when the move would nest folders more than 8 levels deep. |
+| `POST /api/folders/delete` | `{ path }` | 204. 409 when the folder is not empty. A file that the operating system adds on its own, such as `.DS_Store`, does not count. |
+| `GET /api/events` | | A Server-Sent Events stream of `library` events. |
 | `GET /api/workbooks/:id` | | The full `Workbook`, bodies included. |
 | `DELETE /api/workbooks/:id` | | 204. The folder moves to `trash/`. |
 | `POST /api/workbooks/:id/changes` | `{ inputs: OpInput[], reason?: string }` | `{ change }`: the `Change` that was written, or `null` when the inputs changed nothing. |
@@ -32,8 +37,10 @@ This is the reference for the routes that the web client uses. The server serves
 | `POST /api/workbooks/:id/restore` | `{ rev }` | `{ change }`: the `Change` that restored revision `rev`. 409 when nothing differs. |
 | `GET /api/workbooks/:id/events?since=<rev>` | | A Server-Sent Events stream. |
 | `GET /api/workbooks/:id/export.xlsx` | | The workbook as XLSX, one worksheet per sheet. No bodies. |
+| `GET /api/workbooks/:id/export.html?lang=<en\|ko>` | | The workbook as one HTML file, with the row bodies. |
+| `GET /api/workbooks/:id/export-html.zip?lang=<en\|ko>` | | The workbook as a zip of small HTML pages, with the row bodies. ADR 0014 gives the layout. |
 | `GET /api/workbooks/:id/sheets/:sheetId/export.csv` | | One sheet as CSV, without the `_id` column. No bodies. |
-| `GET /api/session` | | `{ actor, role, version }` for the caller. |
+| `GET /api/session` | | `{ actor, role, version, web }` for the caller. `web` is the entry script of the web build that the server process started with, or `null` without one. A page compares it with its own script and warns when they differ. |
 
 ## `OpInput`
 
@@ -63,10 +70,15 @@ This is the reference for the routes that the web client uses. The server serves
 - A duplicate name gives `conflict`. An unknown id gives `not_found`. Any other bad input gives `invalid_input`.
 - `change.annotate` is allowed only for a change whose actor is a `user`.
 
+## Folders
+
+A folder path is a string of names joined by `/`. The root is `""`. The service parses every path with `FolderPathSchema` from core. A name that is taken in the same folder, without regard to case, gives `conflict`. See ADR 0013.
+
 ## The event stream
 
 Each event has the name `change`, the `rev` as its id, and the `Change` as JSON data.
 
 - The stream first sends every change after `since`, then each new change. Without `since` it starts at the current revision.
 - The server sends a comment line every 25 seconds to keep the connection open.
+- Both streams, `/api/workbooks/:id/events` and `/api/events`, also send an event named `library` with the data `{}` when the tree changes: a workbook is created, deleted, moved, or gets a new title, or a folder is created, moved, or deleted. A client then loads `GET /api/workbooks` again. A page holds one stream, so a workbook page gets its `library` events on the workbook's stream.
 - A client applies a change only when its `rev` is the client's `rev` plus one. It ignores a lower `rev`. On a higher `rev` it loads the workbook again.

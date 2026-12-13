@@ -1,9 +1,19 @@
 import type { Sheet } from "@duo-seen/core";
-import { ArrowLeft, Download, FileSpreadsheet, FileText, History } from "lucide-react";
-import { csvUrl, xlsxUrl } from "../../shared/api.ts";
-import { m } from "../../shared/messages.ts";
+import {
+	ArrowLeft,
+	Download,
+	FileArchive,
+	FileCode,
+	FileSpreadsheet,
+	FileText,
+	History,
+	PanelLeft,
+} from "lucide-react";
+import { csvUrl, htmlUrl, xlsxUrl } from "../../shared/api.ts";
+import { LOCALE, m } from "../../shared/messages.ts";
 import { Link } from "../../shared/navigation.tsx";
 import { BUTTON_GHOST, FOCUS } from "../../shared/ui/classes.ts";
+import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu, type MenuEntry } from "../../shared/ui/menu.tsx";
 import { useWorkbookState } from "./workbook-context.tsx";
 import { WorkbookTitle } from "./workbook-title.tsx";
@@ -14,12 +24,16 @@ type WorkbookHeaderProps = {
 	activeSheet: Sheet | undefined;
 	timelineOpen: boolean;
 	onToggleTimeline(): void;
+	libraryOpen: boolean;
+	onToggleLibrary(): void;
 };
 
 export function WorkbookHeader({
 	activeSheet,
 	timelineOpen,
 	onToggleTimeline,
+	libraryOpen,
+	onToggleLibrary,
 }: WorkbookHeaderProps) {
 	const { workbook, connection } = useWorkbookState();
 	const exports: MenuEntry[] = [
@@ -28,6 +42,18 @@ export function WorkbookHeader({
 			label: m.exportXlsx,
 			icon: <FileSpreadsheet size={14} />,
 			href: xlsxUrl(workbook.id),
+		},
+		{
+			kind: "link",
+			label: m.exportHtml,
+			icon: <FileCode size={14} />,
+			href: htmlUrl(workbook.id, "file", LOCALE),
+		},
+		{
+			kind: "link",
+			label: m.exportHtmlZip,
+			icon: <FileArchive size={14} />,
+			href: htmlUrl(workbook.id, "zip", LOCALE),
 		},
 		...(activeSheet === undefined
 			? []
@@ -42,6 +68,14 @@ export function WorkbookHeader({
 	];
 	return (
 		<header className="flex h-12 shrink-0 items-center gap-2 border-b border-neutral-200 px-3">
+			<IconButton
+				label={m.toggleLibrary}
+				aria-pressed={libraryOpen}
+				className={libraryOpen ? "bg-neutral-100 text-neutral-900" : ""}
+				onClick={onToggleLibrary}
+			>
+				<PanelLeft size={16} />
+			</IconButton>
 			<Link
 				href="/"
 				aria-label={m.backToList}
