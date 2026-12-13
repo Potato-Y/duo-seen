@@ -668,6 +668,7 @@ try {
 	const reorderId = /workbook (\S+)/.exec(reorderCreated)?.[1];
 	await page.goto(`${base}/w/${encodeURIComponent(reorderId)}`);
 	const COLUMN_HEADERS = ".rdg [role=columnheader]";
+	const SHEET_TABS = 'nav[aria-label="시트"] > div';
 	const inOrder = (selector, expected) =>
 		page
 			.waitForFunction(
@@ -744,6 +745,27 @@ try {
 	check(
 		"a column dragged onto the first column takes the first place",
 		await inOrder(COLUMN_HEADERS, "A,B,C"),
+	);
+
+	check("the reorder workbook shows its sheets in order", await inOrder(SHEET_TABS, "가,나,다"));
+	await clickText(`${SHEET_TABS} > button`, "나");
+	await page.click('button[aria-label="\\"나\\" 시트 옵션"]');
+	await clickMenuItem(/오른쪽으로 이동/);
+	check(
+		"moving a sheet right from its menu changes the tab order and reaches the timeline",
+		(await inOrder(SHEET_TABS, "가,다,나")) &&
+			(await has("aside ol > li:first-child", '"나" 시트의 순서를 바꿨습니다')),
+	);
+	await dragOnto(SHEET_TABS, "가", "나");
+	check(
+		"a sheet tab dragged onto a tab to its right lands after it and reaches the timeline",
+		(await inOrder(SHEET_TABS, "다,나,가")) &&
+			(await has("aside ol > li:first-child", '"가" 시트의 순서를 바꿨습니다')),
+	);
+	await dragOnto(SHEET_TABS, "가", "다");
+	check(
+		"a sheet tab dragged onto the first tab takes the first place",
+		await inOrder(SHEET_TABS, "가,다,나"),
 	);
 
 	await page.setViewport({ width: 1000, height: 800 });
