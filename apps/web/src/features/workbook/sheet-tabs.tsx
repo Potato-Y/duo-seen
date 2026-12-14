@@ -1,6 +1,7 @@
 import type { Sheet, SheetId } from "@duo-seen/core";
 import { ArrowLeft, ArrowRight, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { DEFAULT_COLUMN_NAME } from "../../shared/default-names.ts";
 import { m } from "../../shared/messages.ts";
 import { moveAfter } from "../../shared/move.ts";
 import { FOCUS } from "../../shared/ui/classes.ts";
@@ -40,7 +41,7 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 			{
 				op: "sheet.add",
 				name: unusedSheetName(workbook.sheets),
-				columns: [{ name: m.defaultColumnName, type: "text" }],
+				columns: [{ name: DEFAULT_COLUMN_NAME, type: "text" }],
 			},
 		]);
 		const added = change?.ops.find((op) => op.op === "sheet.add");

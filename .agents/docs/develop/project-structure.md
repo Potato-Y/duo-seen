@@ -77,6 +77,7 @@ Folders follow features.
 - A feature imports from `shared/` and from `@duo-seen/core`. A feature imports another feature only through that feature's `index.ts`.
 - `shared/` imports no feature.
 - Every user-visible string lives in `shared/messages.ts`. Add each new string to both `en` and `ko`.
+- A default name that is stored as data, such as the title of a new workbook, is not a translated string. It lives in `shared/default-names.ts` and is English in every page language.
 - `messages.ts` reads the language once, at load, from `currentLanguage()` in `shared/language.ts`: the choice stored on the settings page, else the first browser language that the app has, else English. A new choice reloads the page, so `m`, `LOCALE`, and every `Intl` formatter built from it stay constants.
 
 ## Where new code goes

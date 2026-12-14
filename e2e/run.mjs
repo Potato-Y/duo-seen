@@ -262,7 +262,7 @@ try {
 	}));
 	check(
 		"a new workbook starts as a draft row with the default title, focused and selected",
-		draftState?.value === "제목 없는 워크북" && draftState.focused && draftState.selected,
+		draftState?.value === "Untitled workbook" && draftState.focused && draftState.selected,
 		JSON.stringify(draftState),
 	);
 	await page.keyboard.press("Escape");
@@ -784,17 +784,17 @@ try {
 	const secondDefault = await (await newFolderBox())?.evaluate((input) => input.value);
 	await page.keyboard.press("Enter");
 	await sleep(300);
-	const defaults = (await libraryNow()).folders.filter((path) => path.startsWith("새 폴더"));
+	const defaults = (await libraryNow()).folders.filter((path) => path.startsWith("New folder"));
 	check(
 		"a new folder takes the default name, and the next one the next free name",
-		firstDefault === "새 폴더" &&
-			secondDefault === "새 폴더 2" &&
-			defaults.join(",") === "새 폴더,새 폴더 2" &&
-			(await has("nav button[aria-expanded]", "새 폴더 2")),
+		firstDefault === "New folder" &&
+			secondDefault === "New folder 2" &&
+			defaults.join(",") === "New folder,New folder 2" &&
+			(await has("nav button[aria-expanded]", "New folder 2")),
 		`${firstDefault} ${secondDefault} ${defaults.join(",")}`,
 	);
-	await folderMenu("새 폴더", /폴더 삭제/);
-	await folderMenu("새 폴더 2", /폴더 삭제/);
+	await folderMenu("New folder", /폴더 삭제/);
+	await folderMenu("New folder 2", /폴더 삭제/);
 
 	const sentBefore = creates.length;
 	await newFolderBox();
@@ -841,7 +841,7 @@ try {
 	await page.keyboard.press("Enter");
 	check(
 		"a workbook created from the folder menu opens",
-		await has("nav a[aria-current=page]", "제목 없는 워크북"),
+		await has("nav a[aria-current=page]", "Untitled workbook"),
 	);
 	const made = (await libraryNow()).workbooks.find((w) => w.folder === "자료");
 	check("the new workbook is in that folder", made !== undefined, JSON.stringify(made?.folder));
@@ -861,12 +861,12 @@ try {
 	check(
 		"the move dialog moves the workbook, and its page stays open",
 		(await libraryNow()).workbooks.find((w) => w.id === made?.id)?.folder === "연구" &&
-			(await has("nav a[aria-current=page]", "제목 없는 워크북")),
+			(await has("nav a[aria-current=page]", "Untitled workbook")),
 	);
 
 	await (await ownMenu()).asElement().click();
 	await clickMenuItem(/이름 바꾸기/);
-	const titleBox = await nameBox("nav", '"제목 없는 워크북" 워크북의 새 제목');
+	const titleBox = await nameBox("nav", '"Untitled workbook" 워크북의 새 제목');
 	await page.keyboard.type("사이드바에서 바꾼 제목");
 	await page.keyboard.press("Enter");
 	check(
@@ -1486,6 +1486,10 @@ try {
 		"a new sheet on a Korean page is named Sheet 2 and its tab holds the name, focused and selected",
 		JSON.stringify(added) === JSON.stringify({ value: "Sheet 2", focused: true, selected: true }),
 		JSON.stringify(added),
+	);
+	check(
+		"the first column of a new sheet on a Korean page is named Name",
+		await has(".rdg [role=columnheader]", "Name"),
 	);
 	await page.keyboard.type("조사 대상");
 	await page.keyboard.press("Enter");

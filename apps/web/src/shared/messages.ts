@@ -59,7 +59,6 @@ const en = {
 	loading: "Loading…",
 
 	workbooks: "Workbooks",
-	untitledWorkbook: "Untitled workbook",
 	newWorkbook: "New workbook",
 	noWorkbooks: "No workbooks yet. Create one to start.",
 	deleteWorkbookTitle: (title: string) => `Delete the workbook "${title}"?`,
@@ -75,7 +74,6 @@ const en = {
 	newFolder: "New folder",
 	newWorkbookHere: "New workbook here",
 	newFolderInside: "New folder inside",
-	newFolderName: "New folder",
 	newWorkbookTitle: "Title of the new workbook",
 	newFolderTitle: "Name of the new folder",
 	renameWorkbookLabel: (title: string) => `New title of the workbook "${title}"`,
@@ -117,7 +115,6 @@ const en = {
 
 	sheets: "Sheets",
 	addSheet: "Add sheet",
-	defaultColumnName: "Name",
 	sheetOptions: (name: string) => `Options for the sheet "${name}"`,
 	renameSheet: "Rename sheet",
 	sheetName: "Sheet name",
@@ -276,7 +273,6 @@ const ko: Messages = {
 	loading: "불러오는 중…",
 
 	workbooks: "워크북",
-	untitledWorkbook: "제목 없는 워크북",
 	newWorkbook: "새 워크북",
 	noWorkbooks: "아직 워크북이 없습니다. 새로 만들어 시작하세요.",
 	deleteWorkbookTitle: (title) => `"${title}" 워크북을 삭제할까요?`,
@@ -291,7 +287,6 @@ const ko: Messages = {
 	newFolder: "새 폴더",
 	newWorkbookHere: "이 폴더에 새 워크북",
 	newFolderInside: "이 폴더 안에 새 폴더",
-	newFolderName: "새 폴더",
 	newWorkbookTitle: "새 워크북의 제목",
 	newFolderTitle: "새 폴더의 이름",
 	renameWorkbookLabel: (title) => `"${title}" 워크북의 새 제목`,
@@ -333,7 +328,6 @@ const ko: Messages = {
 
 	sheets: "시트",
 	addSheet: "시트 추가",
-	defaultColumnName: "이름",
 	sheetOptions: (name) => `"${name}" 시트 옵션`,
 	renameSheet: "시트 이름 바꾸기",
 	sheetName: "시트 이름",
