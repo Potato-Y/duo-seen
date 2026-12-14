@@ -158,7 +158,7 @@ No formulas, no undo of a single change, no import from CSV or XLSX, and no shar
 
 ## Develop
 
-See [`AGENTS.md`](AGENTS.md) and [`.agents/docs/develop/`](.agents/docs/develop/README.md). The reasons behind the design are in the ADRs under `.agents/docs/adr/`. That folder is a git submodule: `git submodule update --init` fetches it.
+See [`AGENTS.md`](AGENTS.md) and [`.agents/docs/develop/`](.agents/docs/develop/README.md).
 
 ## License
 

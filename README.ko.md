@@ -158,7 +158,7 @@ docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v
 
 ## 개발
 
-[`AGENTS.md`](AGENTS.md)와 [`.agents/docs/develop/`](.agents/docs/develop/README.md)를 참고하세요. 설계의 근거는 `.agents/docs/adr/` 아래에 있는 ADR에 기록되어 있습니다. 이 폴더는 git submodule이며, `git submodule update --init` 명령으로 가져옵니다.
+[`AGENTS.md`](AGENTS.md)와 [`.agents/docs/develop/`](.agents/docs/develop/README.md)를 참고하세요.
 
 ## 라이선스
 
