@@ -61,14 +61,47 @@ npm run build
 
 ### Docker로 실행하기
 
-PC에 Node.js를 설치하지 않고 실행하려면, `duo-seen` 폴더에서 이미지를 빌드한 다음 실행합니다.
+Docker로 실행하면 duo-seen이 백그라운드에서 동작하고, PC를 다시 시작했을 때도 자동으로 다시 실행됩니다. PC에 Node.js를 설치하지 않아도 됩니다.
+
+소스를 받아서 이미지를 빌드합니다.
 
 ```sh
+git clone https://github.com/Potato-Y/duo-seen.git
+cd duo-seen
 docker build -t duo-seen .
-docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
 ```
 
-컨테이너 안에서는 서버가 사용자의 PC와 네트워크를 구분할 수 없으므로, 서버가 접근 토큰을 요구합니다. 컨테이너 로그(`docker logs <container>`)에는 토큰이 포함된 브라우저 주소와 에이전트에 등록할 토큰이 출력됩니다. 토큰을 직접 정하려면 `-e DUO_SEEN_TOKEN=<길고 무작위인 문자열>`을 추가합니다. 데이터는 `duo-seen-data` 볼륨에 보관됩니다.
+처음 한 번만 다음 명령으로 시작합니다.
+
+```sh
+docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
+```
+
+컨테이너 안에서는 서버가 사용자의 PC와 네트워크를 구분할 수 없으므로, 서버가 접근 토큰을 요구합니다. 다음 명령으로 토큰이 포함된 주소를 확인합니다.
+
+```sh
+docker logs duo-seen
+```
+
+`Web` 주소를 브라우저에서 열고, 그 주소를 북마크에 추가합니다. 브라우저는 창을 닫을 때까지만 토큰을 기억하며, 북마크한 주소에는 토큰이 들어 있습니다. `MCP` 주소와 토큰은 다음 절의 설명에 따라 에이전트에 등록합니다. 토큰은 데이터를 지우기 전까지 바뀌지 않습니다. 토큰을 직접 정하려면 `docker run` 명령에 `-e DUO_SEEN_TOKEN=<길고 무작위인 문자열>`을 추가합니다.
+
+| 하려는 일 | 명령 |
+| --- | --- |
+| duo-seen 멈추기 | `docker stop duo-seen` |
+| 다시 시작하기 | `docker start duo-seen` |
+| 서버의 출력 보기 | `docker logs duo-seen` |
+
+워크북은 `duo-seen-data` 볼륨에 보관됩니다. 컨테이너를 멈추거나 지우거나 교체해도 워크북은 그대로 남습니다.
+
+업데이트하려면 새 이미지를 빌드하고 컨테이너를 교체합니다. 컨테이너는 먼저 멈춘 다음에 지웁니다.
+
+```sh
+git pull
+docker build -t duo-seen .
+docker stop duo-seen
+docker rm duo-seen
+docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
+```
 
 ## 에이전트 연결하기
 
@@ -125,7 +158,7 @@ docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
 
 ## 개발
 
-[`AGENTS.md`](AGENTS.md)와 [`.agents/docs/develop/`](.agents/docs/develop/README.md)를 참고하세요. 설계의 근거는 `.agents/docs/adr/` 아래에 있는 ADR에 기록되어 있습니다. 이 폴더는 git submodule이며, `git submodule update --init` 명령으로 가져옵니다.
+[`AGENTS.md`](AGENTS.md)와 [`.agents/docs/develop/`](.agents/docs/develop/README.md)를 참고하세요.
 
 ## 라이선스
 

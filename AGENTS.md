@@ -48,7 +48,7 @@ npm workspace이며 package는 3개입니다.
 | --- | --- | --- |
 | `AGENTS.md` | 앱 설명과 기본 지침입니다. | 한국어 (개발 용어는 영어) |
 | `.agents/docs/develop/` | 코드 규칙, 폴더 규칙, 파일 형식, API, MCP tool, test, 작업 절차에 대한 지침입니다. | 영어 |
-| `.agents/docs/adr/` | ADR(Architecture Decision Records)입니다. `duo-seen-adr` 저장소를 연결한 git submodule입니다. | 영어 |
+| `.agents/docs/adr/` | ADR(Architecture Decision Records)입니다. `duo-seen-adr` 저장소를 연결한 git submodule입니다. 이 저장소는 비공개이므로, 접근 권한이 있는 사람만 가져올 수 있습니다. | 영어 |
 
 - `develop/` 문서는 현재 적용되는 규칙을 기술하고, ADR은 그 규칙을 정한 이유를 기술합니다.
 - 코드 변경으로 인해 문서의 내용이 사실과 달라지면, 같은 commit에서 문서를 수정합니다.
@@ -62,7 +62,7 @@ Repository root에서 실행합니다.
 
 | 명령 | 동작 |
 | --- | --- |
-| `git submodule update --init` | Clone 직후에 ADR submodule을 가져옵니다. |
+| `git submodule update --init` | Clone 직후에 ADR submodule을 가져옵니다. ADR 저장소에 접근 권한이 있을 때만 실행합니다. |
 | `npm install` | Dependency를 설치합니다. |
 | `npm run dev` | 서버(port 4820)와 Vite dev server(port 5173)를 실행합니다. |
 | `npm run check` | Biome과 TypeScript compiler로 검사합니다. |

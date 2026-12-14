@@ -17,7 +17,7 @@ Read `architecture.md` once. Then read only the documents that match your task.
 | [testing.md](testing.md) | Write a test or decide what must be tested. |
 | [workflow.md](workflow.md) | Run, build, commit, or release. |
 
-The reasons behind these rules are in the ADRs at [`../adr/`](../adr/README.md). A document here links to an ADR by number and does not repeat it.
+The reasons behind these rules are in the ADRs at [`../adr/`](../adr/README.md). The ADRs are in a private repository, so that folder is empty in a clone without access to it. A document here links to an ADR by number and does not repeat it.
 
 ## Rules for these documents
 

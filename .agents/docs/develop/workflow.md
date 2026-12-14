@@ -9,7 +9,7 @@ npm install
 
 You need Node.js 24 or later.
 
-The URL of the ADR submodule in `.gitmodules` is relative, so git fetches the ADRs from the same host and account as this repository, over SSH or HTTPS as you cloned it. In a clone of a fork, set the URL first: `git config submodule..agents/docs/adr.url https://github.com/Potato-Y/duo-seen-adr.git`.
+The ADR repository is private. `git submodule update --init` works only for a person who has access to it, and everyone else skips that command: the build and the tests do not need the ADRs. The URL of the submodule in `.gitmodules` is relative, so git fetches it from the same host and account as this repository.
 
 ## Commands
 
