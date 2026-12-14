@@ -63,18 +63,10 @@ npm run build
 
 Docker로 실행하면 duo-seen이 백그라운드에서 동작하고, PC를 다시 시작했을 때도 자동으로 다시 실행됩니다. PC에 Node.js를 설치하지 않아도 됩니다.
 
-소스를 받아서 이미지를 빌드합니다.
+처음 한 번만 다음 명령으로 시작합니다. 이미지는 Docker가 내려받습니다.
 
 ```sh
-git clone https://github.com/Potato-Y/duo-seen.git
-cd duo-seen
-docker build -t duo-seen .
-```
-
-처음 한 번만 다음 명령으로 시작합니다.
-
-```sh
-docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
+docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v duo-seen-data:/data ghcr.io/potato-y/duo-seen
 ```
 
 컨테이너 안에서는 서버가 사용자의 PC와 네트워크를 구분할 수 없으므로, 서버가 접근 토큰을 요구합니다. 다음 명령으로 토큰이 포함된 주소를 확인합니다.
@@ -93,15 +85,16 @@ docker logs duo-seen
 
 워크북은 `duo-seen-data` 볼륨에 보관됩니다. 컨테이너를 멈추거나 지우거나 교체해도 워크북은 그대로 남습니다.
 
-업데이트하려면 새 이미지를 빌드하고 컨테이너를 교체합니다. 컨테이너는 먼저 멈춘 다음에 지웁니다.
+업데이트하려면 새 이미지를 내려받고 컨테이너를 교체합니다. 컨테이너는 먼저 멈춘 다음에 지웁니다.
 
 ```sh
-git pull
-docker build -t duo-seen .
+docker pull ghcr.io/potato-y/duo-seen
 docker stop duo-seen
 docker rm duo-seen
-docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
+docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v duo-seen-data:/data ghcr.io/potato-y/duo-seen
 ```
+
+이미지를 직접 빌드하려면 이 저장소를 받은 폴더에서 `docker build -t duo-seen .`을 실행하고, 위 명령의 이미지 이름으로 `duo-seen`을 사용합니다.
 
 ## 에이전트 연결하기
 
