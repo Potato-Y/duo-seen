@@ -1,32 +1,11 @@
 name: Release
 
 # Runs when the repository owner pushes a tag such as v0.1.0.
-# The npm job needs the repository secret NPM_TOKEN.
 on:
   push:
     tags: ["v*"]
 
 jobs:
-  npm:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-          registry-url: https://registry.npmjs.org
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - run: npm run build
-      - run: npm publish -w duo-seen --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
   docker:
     runs-on: ubuntu-latest
     permissions:

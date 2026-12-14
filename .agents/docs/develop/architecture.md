@@ -7,7 +7,7 @@ duo-seen is one Node.js process that owns a data directory. A person edits workb
 | Package | Path | Role |
 | --- | --- | --- |
 | `@duo-seen/core` | `packages/core` | The domain: types, schemas, `prepare`, `applyChange`, `diff`, column types, CSV, body validation, change summaries. Pure functions. No Node.js or DOM API. |
-| `duo-seen` | `apps/server` | Storage, the workbook store, the HTTP API, SSE, MCP, export, the CLI. The published npm package. |
+| `duo-seen` | `apps/server` | Storage, the workbook store, the HTTP API, SSE, MCP, export, the CLI. The package that a user builds and runs. |
 | `@duo-seen/web` | `apps/web` | The React client. The server serves its build output. |
 
 `apps/server` and `apps/web` import `@duo-seen/core`. Nothing else crosses a package boundary (ADR 0002).

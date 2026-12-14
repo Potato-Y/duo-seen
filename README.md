@@ -19,33 +19,55 @@ It runs on your own PC and stores each workbook as plain files, so you can read 
 - A workbook exports to XLSX or CSV, and to HTML with the row bodies: one file, or a zip of small pages that an AI agent can read one at a time.
 - The page comes in English and Korean. It starts in the language of your browser, and you can change the language on the **Settings** page.
 
-## Run it
+## Use it on your PC
 
-You need Node.js 24 or later.
+You need [Node.js](https://nodejs.org) 24 or later and git. duo-seen runs on Windows, macOS, and Linux.
 
-duo-seen is not on npm yet. Until the first release, run it from source:
+### Install
 
 ```sh
 git clone https://github.com/Potato-Y/duo-seen.git
 cd duo-seen
 npm install
 npm run build
+```
+
+### Start
+
+Run this in the `duo-seen` folder:
+
+```sh
 npm start
 ```
 
-The server prints two addresses: one to open in the browser, and one to give to your agents. It listens on `127.0.0.1:4820` and keeps its data in `~/duo-seen`.
+The server prints two addresses. Open the `Web` address in your browser. Give the `MCP` address to your agents, as the next section describes. The server listens on `127.0.0.1:4820` and keeps its data in `~/duo-seen`.
 
-After the first release, `npx -y duo-seen` runs it without a clone.
+The server runs while its terminal stays open. Press Control+C to stop it. Your workbooks stay in `~/duo-seen`, and the next start shows them again.
+
+To change an option, put it after `--`. For example, `npm start -- --port 5000` uses another port. [Configuration](#configuration) lists the options.
+
+### Update
+
+Stop the server, then run these commands in the `duo-seen` folder and start it again:
+
+```sh
+git pull
+npm install
+npm run build
+```
+
+An update does not touch `~/duo-seen`.
 
 ### With Docker
 
-The image is not on `ghcr.io` until the first release. Until then, build it from source with `docker build -t duo-seen .` and use `duo-seen` as the image name below.
+To run duo-seen without Node.js on your PC, build the image in the `duo-seen` folder and run it:
 
 ```sh
-docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data ghcr.io/potato-y/duo-seen
+docker build -t duo-seen .
+docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
 ```
 
-Inside a container the server cannot tell your own PC from the network, so it requires an access token. The container log (`docker logs <container>`) prints the browser address with the token in it, and the token for your agents. To choose the token yourself, add `-e DUO_SEEN_TOKEN=<a long random string>`.
+Inside a container the server cannot tell your own PC from the network, so it requires an access token. The container log (`docker logs <container>`) prints the browser address with the token in it, and the token for your agents. To choose the token yourself, add `-e DUO_SEEN_TOKEN=<a long random string>`. The data is in the volume `duo-seen-data`.
 
 ## Connect an agent
 

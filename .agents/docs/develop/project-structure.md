@@ -14,7 +14,7 @@ Dockerfile
 .agents/docs/adr/         ADRs, a git submodule
 .github/workflows/        CI and release
 packages/core/            @duo-seen/core
-apps/server/              duo-seen (published)
+apps/server/              duo-seen, the server that a user runs
 apps/web/                 @duo-seen/web
 e2e/run.mjs               the browser check of the built app, in Firefox
 e2e/drag.mjs              the real mouse and keyboard check, in Chrome
