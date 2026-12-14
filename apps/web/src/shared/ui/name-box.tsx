@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { isComposing } from "../keys.ts";
 
 type NameBoxProps = {
 	/** The accessible name of the input. */
@@ -63,9 +64,7 @@ export function NameBox({ label, initial, maxLength, problem, onCommit, onCancel
 				onKeyDown={(event) => {
 					event.stopPropagation();
 					if (event.key === "Escape") cancel();
-					// Enter that ends a Korean syllable still being composed is not a save.
-					if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229)
-						return;
+					if (event.key !== "Enter" || isComposing(event)) return;
 					if (error === null) void commit();
 				}}
 				onBlur={() => {

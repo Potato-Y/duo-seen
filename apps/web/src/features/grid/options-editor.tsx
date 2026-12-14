@@ -1,6 +1,7 @@
 import type { CellInput, CellValue, Column } from "@duo-seen/core";
 import { Check, Plus, X } from "lucide-react";
 import { type KeyboardEvent, useId, useState } from "react";
+import { isComposing } from "../../shared/keys.ts";
 import { m } from "../../shared/messages.ts";
 import { INPUT } from "../../shared/ui/classes.ts";
 import { optionColor } from "./option-color.ts";
@@ -61,6 +62,11 @@ export function OptionsEditor({ column, value, onChange }: OptionsEditorProps) {
 				onChange={(event) => setQuery(event.target.value)}
 				onKeyDown={(event) => {
 					if (event.key !== "Enter" || typed === "") return;
+					// The grid closes the editor on Enter. An Enter that only ends a syllable must not reach it.
+					if (isComposing(event)) {
+						event.stopPropagation();
+						return;
+					}
 					// Enter on typed text picks or creates an option instead of closing the editor.
 					event.stopPropagation();
 					event.preventDefault();

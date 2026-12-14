@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isComposing } from "../../shared/keys.ts";
 import { m } from "../../shared/messages.ts";
 import { FOCUS } from "../../shared/ui/classes.ts";
 import { useWorkbookState, useWrite } from "./workbook-context.tsx";
@@ -37,7 +38,7 @@ export function WorkbookTitle() {
 			onChange={(event) => setDraft(event.target.value)}
 			onBlur={save}
 			onKeyDown={(event) => {
-				if (event.key === "Enter") save();
+				if (event.key === "Enter" && !isComposing(event)) save();
 				if (event.key === "Escape") setDraft(null);
 			}}
 		/>

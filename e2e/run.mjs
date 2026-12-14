@@ -389,6 +389,54 @@ try {
 		/user owner .*매출: 9.1 → 9.5/.test(changes),
 	);
 
+	// The person types new options into a multi-select cell with a Korean input method.
+	const tags = await page.evaluateHandle(() =>
+		[...document.querySelectorAll(".rdg-row")]
+			.find((row) => row.textContent.includes("파나소닉"))
+			.querySelector('[role="gridcell"][aria-colindex="6"]'),
+	);
+	await tags.click({ count: 2 });
+	const OPTION_BOX = 'input[aria-label="옵션을 검색하거나 새로 만드세요"]';
+	await page.waitForSelector(OPTION_BOX, { timeout: 6000 });
+	await page.keyboard.type("아무말");
+	// The Enter that ends the last syllable arrives as a composing key, in one of two forms.
+	await page.$eval(OPTION_BOX, (input) => {
+		input.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+		);
+		input.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true }),
+		);
+	});
+	await sleep(200);
+	check(
+		"an Enter that ends a composed syllable does not create an option",
+		(await page.$eval(OPTION_BOX, (input) => input.value).catch(() => null)) === "아무말",
+	);
+	await page.keyboard.press("Enter");
+	await sleep(200);
+	check(
+		"Enter on a new option adds it and keeps the box open and empty for the next one",
+		await page
+			.$eval(OPTION_BOX, (input) => input.value === "" && input === document.activeElement)
+			.catch(() => false),
+	);
+	await page.keyboard.type("테스트");
+	await page.keyboard.press("Enter");
+	await sleep(200);
+	await page.keyboard.press("Enter");
+	await sleep(500);
+	const tagged = (await call("read_rows", { workbook: id, sheet: "제조사" }))
+		.split("\n")
+		.find((line) => line.includes("파나소닉"));
+	check(
+		"two typed options are both created and both selected, and nothing else",
+		tagged?.includes("아무말") &&
+			tagged.includes("테스트") &&
+			!/,말|말,/.test(tagged.replace("아무말", "")),
+		tagged,
+	);
+
 	// The person writes a description for their own edit.
 	await (await page.$("aside ol > li:first-child button[aria-haspopup]")).click();
 	await clickMenuItem(/설명 편집/);
