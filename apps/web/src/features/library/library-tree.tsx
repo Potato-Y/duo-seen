@@ -31,6 +31,7 @@ import {
 	postChanges,
 	type WorkbookSummary,
 } from "../../shared/api.ts";
+import { DEFAULT_FOLDER_NAME, DEFAULT_WORKBOOK_TITLE } from "../../shared/default-names.ts";
 import { m } from "../../shared/messages.ts";
 import { Link, navigate, workbookPath } from "../../shared/navigation.tsx";
 import { showToast } from "../../shared/toast.ts";
@@ -268,12 +269,13 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 		if (editing?.kind === "new-workbook" && editing.folder === folder) {
 			return (
 				<li key="draft-workbook">
-					{nameRow(editing, depth, workbookIcon(), m.newWorkbookTitle, m.untitledWorkbook)}
+					{nameRow(editing, depth, workbookIcon(), m.newWorkbookTitle, DEFAULT_WORKBOOK_TITLE)}
 				</li>
 			);
 		}
 		if (editing?.kind === "new-folder" && editing.parent === folder) {
-			const name = tree === null ? m.newFolderName : freeFolderName(tree, folder, m.newFolderName);
+			const name =
+				tree === null ? DEFAULT_FOLDER_NAME : freeFolderName(tree, folder, DEFAULT_FOLDER_NAME);
 			return (
 				<li key="draft-folder">
 					{nameRow(editing, depth, folderIcon(false), m.newFolderTitle, name)}
