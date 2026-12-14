@@ -1397,6 +1397,115 @@ try {
 			(await revOf(reorderId)) === revDelete + 2,
 	);
 
+	// Sheet names: a new sheet is named `Sheet N` on a Korean page, and the person names it in
+	// its tab. A double click on a tab renames the sheet in the same text box.
+	const namesCreated = await call("create_workbook", {
+		title: "시트 이름",
+		reason: "시트 이름 확인용 workbook 생성",
+	});
+	const namesId = /workbook (\S+)/.exec(namesCreated)?.[1];
+	await page.goto(`${base}/w/${encodeURIComponent(namesId)}`);
+	const NAME_BOX = 'nav[aria-label="시트"] input[aria-label="시트 이름"]';
+	const TIMELINE = "aside ol > li";
+	const timelineHas = (count) =>
+		page
+			.waitForFunction((s, n) => document.querySelectorAll(s).length === n, {}, TIMELINE, count)
+			.then(
+				() => true,
+				() => false,
+			);
+	const sheetNameBox = async () =>
+		(await nameBox('nav[aria-label="시트"]', "시트 이름"))?.evaluate((input) => ({
+			value: input.value,
+			focused: document.activeElement === input,
+			selected: input.selectionStart === 0 && input.selectionEnd === input.value.length,
+		})) ?? null;
+	const renameTab = async (name) => {
+		const handle = await page.evaluateHandle(
+			(s, t) => [...document.querySelectorAll(s)].find((el) => el.textContent.trim() === t),
+			`${SHEET_TABS} > button`,
+			name,
+		);
+		await handle.asElement().click({ count: 2 });
+		return sheetNameBox();
+	};
+	check("the names workbook shows its first sheet", await inOrder(SHEET_TABS, "Sheet 1"));
+	const namesRev = await revOf(namesId);
+	const namesEntries = await page.$$eval(TIMELINE, (items) => items.length);
+	await page.click('nav[aria-label="시트"] button[aria-label="시트 추가"]');
+	const added = await sheetNameBox();
+	check(
+		"a new sheet on a Korean page is named Sheet 2 and its tab holds the name, focused and selected",
+		JSON.stringify(added) === JSON.stringify({ value: "Sheet 2", focused: true, selected: true }),
+		JSON.stringify(added),
+	);
+	await page.keyboard.type("조사 대상");
+	await page.keyboard.press("Enter");
+	check(
+		"a name typed in the new tab renames the sheet, and the whole flow is two changes",
+		(await inOrder(SHEET_TABS, "Sheet 1,조사 대상")) &&
+			(await page.$(NAME_BOX)) === null &&
+			(await revOf(namesId)) === namesRev + 2 &&
+			(await timelineHas(namesEntries + 2)) &&
+			(await has(`${TIMELINE}:first-child`, '시트 이름 변경: "Sheet 2" → "조사 대상"')),
+		`rev ${(await revOf(namesId)) - namesRev}`,
+	);
+
+	await page.click('nav[aria-label="시트"] button[aria-label="시트 추가"]');
+	const escaped = await sheetNameBox();
+	await page.keyboard.press("Escape");
+	check(
+		"Escape in the tab of a new sheet keeps Sheet 3 and writes only the add",
+		escaped?.value === "Sheet 3" &&
+			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,Sheet 3")) &&
+			(await page.$(NAME_BOX)) === null &&
+			(await revOf(namesId)) === namesRev + 3,
+		JSON.stringify(escaped),
+	);
+
+	const doubled = await renameTab("Sheet 3");
+	await page.keyboard.type("비교");
+	await page.keyboard.press("Enter");
+	check(
+		"a double click on a tab opens its name in a text box, and Enter renames the sheet",
+		doubled?.value === "Sheet 3" &&
+			doubled.focused &&
+			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,비교")) &&
+			(await revOf(namesId)) === namesRev + 4,
+		JSON.stringify(doubled),
+	);
+
+	await renameTab("비교");
+	await page.keyboard.type("sheet 1");
+	const taken = await has(
+		'nav[aria-label="시트"] [role=alert]',
+		"같은 이름의 시트가 이미 있습니다",
+	);
+	await page.keyboard.press("Enter");
+	await sleep(300);
+	const stillOpen = (await page.$(NAME_BOX)) !== null;
+	await page.keyboard.press("Escape");
+	check(
+		"a name that another sheet has in any case shows the problem and writes nothing",
+		taken &&
+			stillOpen &&
+			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,비교")) &&
+			(await revOf(namesId)) === namesRev + 4,
+		JSON.stringify({ taken, stillOpen }),
+	);
+
+	await page.click('button[aria-label="\\"비교\\" 시트 옵션"]');
+	await clickMenuItem(/이름 바꾸기/);
+	// The menu returns the focus to its trigger after it closes, unless the text box took it.
+	await sleep(300);
+	const fromMenu = await sheetNameBox();
+	await page.keyboard.press("Escape");
+	check(
+		"Rename in the sheet menu opens the same text box in the tab, focused",
+		fromMenu?.value === "비교" && fromMenu.focused && (await revOf(namesId)) === namesRev + 4,
+		JSON.stringify(fromMenu),
+	);
+
 	// Cells: a drag across cells selects them, and copy and paste carry their text to another sheet.
 	const clipCreated = await call("create_workbook", {
 		title: "복사와 붙여넣기",

@@ -66,13 +66,13 @@ Folders follow features.
 | Folder | Contents |
 | --- | --- |
 | `app/` | The entry point, the router, the page shells. `workbook-shell.tsx` holds the left sidebar and stays mounted while the workbook changes. |
-| `features/library/` | The tree of folders and workbooks: the home page with its search, and the left sidebar of the workbook page. Create, move, rename, and delete. `name-box.tsx` is the text box in which a person names a new item or renames one. `build-tree.ts` holds the pure parts: the tree, the search, the free name of a new folder, and the targets of a move. |
-| `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. |
+| `features/library/` | The tree of folders and workbooks: the home page with its search, and the left sidebar of the workbook page. Create, move, rename, and delete. `build-tree.ts` holds the pure parts: the tree, the search, the free name of a new folder, and the targets of a move. |
+| `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. `sheet-name.ts` holds the name of a new sheet, `Sheet N` in every language. |
 | `features/grid/` | The table, one renderer and one editor per column type, the column menu. `selection.ts` holds the selection and the inputs of a paste, a row move, and a row delete. `clipboard.ts` reads and writes the tab separated text of the clipboard. |
 | `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |
 | `features/timeline/` | The timeline panel, description editing, restore. |
 | `features/settings/` | The settings page at `/settings`, with the choice of language, and `SettingsLink`, the gear that opens it from the home page and from the sidebar. |
-| `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. `move.ts` holds the one rule of a drop: the dragged item takes the place of its target. `language.ts` decides the page language. |
+| `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. `ui/name-box.tsx` is the text box in which a person names a new item or renames one, in the library tree and in a sheet tab. `move.ts` holds the one rule of a drop: the dragged item takes the place of its target. `language.ts` decides the page language. |
 
 - A feature imports from `shared/` and from `@duo-seen/core`. A feature imports another feature only through that feature's `index.ts`.
 - `shared/` imports no feature.

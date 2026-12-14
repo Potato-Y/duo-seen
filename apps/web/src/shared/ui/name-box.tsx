@@ -13,7 +13,7 @@ type NameBoxProps = {
 };
 
 /**
- * A name typed in place of a name in the tree. Enter saves, Escape cancels. Leaving the box saves a
+ * A name typed in place of a name, in the library tree or a sheet tab. Enter saves, Escape cancels. Leaving the box saves a
  * name that can be sent and cancels any other. An empty name cancels.
  */
 export function NameBox({ label, initial, maxLength, problem, onCommit, onCancel }: NameBoxProps) {

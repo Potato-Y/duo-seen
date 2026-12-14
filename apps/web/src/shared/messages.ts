@@ -117,11 +117,11 @@ const en = {
 
 	sheets: "Sheets",
 	addSheet: "Add sheet",
-	defaultSheetName: (n: number) => `Sheet ${n}`,
 	defaultColumnName: "Name",
 	sheetOptions: (name: string) => `Options for the sheet "${name}"`,
 	renameSheet: "Rename sheet",
 	sheetName: "Sheet name",
+	sheetNameTaken: "A sheet with this name already exists.",
 	deleteSheet: "Delete sheet",
 	deleteSheetTitle: (name: string) => `Delete the sheet "${name}"?`,
 	deleteSheetBody:
@@ -333,11 +333,11 @@ const ko: Messages = {
 
 	sheets: "시트",
 	addSheet: "시트 추가",
-	defaultSheetName: (n) => `시트 ${n}`,
 	defaultColumnName: "이름",
 	sheetOptions: (name) => `"${name}" 시트 옵션`,
 	renameSheet: "시트 이름 바꾸기",
 	sheetName: "시트 이름",
+	sheetNameTaken: "같은 이름의 시트가 이미 있습니다.",
 	deleteSheet: "시트 삭제",
 	deleteSheetTitle: (name) => `"${name}" 시트를 삭제할까요?`,
 	deleteSheetBody: "열과 행, 본문이 모두 삭제됩니다. 타임라인에서 복원할 수 있습니다.",

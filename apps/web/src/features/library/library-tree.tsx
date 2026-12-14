@@ -38,6 +38,7 @@ import { FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu } from "../../shared/ui/menu.tsx";
+import { NameBox } from "../../shared/ui/name-box.tsx";
 import { useStoredState } from "../../shared/use-stored-state.ts";
 import {
 	buildTree,
@@ -50,7 +51,6 @@ import {
 } from "./build-tree.ts";
 import { reloadLibrary, useLibrary } from "./library-store.ts";
 import { MoveDialog } from "./move-dialog.tsx";
-import { NameBox } from "./name-box.tsx";
 
 type Movable =
 	| { readonly kind: "folder"; readonly path: string }
