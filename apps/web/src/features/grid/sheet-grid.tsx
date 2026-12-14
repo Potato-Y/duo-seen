@@ -2,13 +2,14 @@ import {
 	type CellInput,
 	type ColumnId,
 	ColumnIdSchema,
+	type OpInput,
 	type Row,
 	type RowId,
 	rowLabel,
 	type Sheet,
 } from "@duo-seen/core";
-import { Maximize2, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Maximize2, Plus } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DataGrid, type DataGridHandle, type Column as GridColumn } from "react-data-grid";
 import { m } from "../../shared/messages.ts";
 import { moveAfter } from "../../shared/move.ts";
@@ -30,6 +31,7 @@ import {
 	type Block,
 	blockOf,
 	blockRecords,
+	deleteRowsInputs,
 	extended,
 	moveRowsInputs,
 	pasteInputs,
@@ -58,7 +60,7 @@ type Press =
 
 const ROW_HEIGHT = 34;
 const DEFAULT_WIDTH = 180;
-/** The key of the first grid column: the row header, with the row number and the row buttons. */
+/** The key of the first grid column: the row header, with the row number and the open button. */
 const OPEN_COLUMN = "_open";
 /** A press on one of these does its own work and starts no selection. */
 const CONTROLS = "button, a, input, textarea, select, [contenteditable=true]";
@@ -94,7 +96,14 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 	const write = useWrite();
 	const [widths, setWidth] = useColumnWidths(workbook.id, sheet.id);
 	const [columnDialog, setColumnDialog] = useState<ColumnDialog>(null);
-	const [deleting, setDeleting] = useState<Row | null>(null);
+	/** The rows that the confirm dialog is about to delete. */
+	const [deleting, setDeleting] = useState<{
+		inputs: OpInput[];
+		rowIds: ReadonlySet<RowId>;
+		title: string;
+	} | null>(null);
+	/** The rows of a sent delete, until they are gone. */
+	const deleted = useRef<ReadonlySet<RowId> | null>(null);
 	const gridRef = useRef<DataGridHandle>(null);
 	const [selection, setSelection] = useState<Selection | null>(null);
 	const [press, setPress] = useState<Press | null>(null);
@@ -252,6 +261,17 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 		};
 	}, [press, sheet, block, write]);
 
+	// A delete takes the focused row header along with its row, and the focus would fall to the page.
+	// It goes to the active cell instead, which is now in the row that took the place of the deleted ones.
+	useLayoutEffect(() => {
+		const gone = deleted.current;
+		if (gone === null || sheet.rows.some((row) => gone.has(row.id))) return;
+		deleted.current = null;
+		const grid = gridRef.current?.element;
+		if (grid == null || document.activeElement !== document.body) return;
+		(grid.querySelector<HTMLElement>(':scope > [role="row"] > [tabindex="0"]') ?? grid).focus();
+	});
+
 	// Copy and paste act on the selection while the focus is in the grid. The browser does not
 	// always send these events to the focused cell, so the document listens.
 	useEffect(() => {
@@ -295,8 +315,8 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 			{
 				key: OPEN_COLUMN,
 				name: "",
-				width: 92,
-				minWidth: 92,
+				width: 62,
+				minWidth: 62,
 				frozen: true,
 				resizable: false,
 				// The corner of the grid selects every cell.
@@ -328,14 +348,6 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 								onClick={() => onOpenRow(row.row.id)}
 							>
 								<Maximize2 size={14} />
-							</IconButton>
-							<IconButton
-								label={m.deleteRow}
-								tabIndex={tabIndex}
-								className="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
-								onClick={() => setDeleting(row.row)}
-							>
-								<Trash2 size={14} />
 							</IconButton>
 						</span>
 					);
@@ -401,6 +413,27 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 		<div
 			className={`flex min-h-0 flex-1 flex-col ${moving ? "**:cursor-grabbing" : ""}`}
 			onPointerDown={startPress}
+			// Capture runs before the grid, which would open the cell editor for these keys.
+			onKeyDownCapture={(event) => {
+				if (event.key !== "Delete" && event.key !== "Backspace") return;
+				const { target } = event;
+				// A key in a dialog or an editor comes here too: React sends it along its own tree.
+				if (!(target instanceof Element) || target.matches(TEXT_FIELDS)) return;
+				if (gridRef.current?.element?.contains(target) !== true || selection === null) return;
+				const inputs = deleteRowsInputs(sheet, selection);
+				if (inputs.length === 0) return;
+				event.preventDefault();
+				event.stopPropagation();
+				const only = inputs.length === 1 && block !== null ? sheet.rows[block.top] : undefined;
+				setDeleting({
+					inputs,
+					rowIds: selectedRows,
+					title:
+						only === undefined
+							? m.deleteRowsTitle(inputs.length)
+							: m.deleteRowTitle(rowLabel(sheet, only)),
+				});
+			}}
 			onDragStartCapture={(event) => {
 				// react-data-grid starts a column drag without data, and Firefox starts no drag without it.
 				const { target } = event;
@@ -580,13 +613,15 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 			<ConfirmDialog
 				open={deleting !== null}
 				onOpenChange={(open) => !open && setDeleting(null)}
-				title={m.deleteRowTitle(deleting === null ? "" : rowLabel(sheet, deleting))}
-				description={m.deleteRowBody}
-				confirmLabel={m.deleteRow}
+				title={deleting?.title ?? ""}
+				description={deleting?.inputs.length === 1 ? m.deleteRowBody : m.deleteRowsBody}
+				confirmLabel={m.delete}
 				danger
 				onConfirm={() => {
-					if (deleting !== null)
-						void write([{ op: "row.delete", sheetId: sheet.id, rowId: deleting.id }]);
+					if (deleting === null) return;
+					void write(deleting.inputs);
+					deleted.current = deleting.rowIds;
+					setSelection(null);
 				}}
 			/>
 		</div>

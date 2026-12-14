@@ -1331,6 +1331,72 @@ try {
 	await sleep(300);
 	check("a press that the page lost moves no row", (await revOf(reorderId)) === revHeld);
 
+	// Rows: the Delete key deletes the selected rows after a confirm. The row header has no button for it.
+	await call("write_rows", {
+		workbook: reorderId,
+		sheet: "가",
+		reason: "행 삭제 확인용 행 추가",
+		rows: ["사", "오", "육"].map((name) => ({ cells: { A: name } })),
+	});
+	await inOrder(ROW_TITLES, "일,이,삼,사,오,육");
+	const deleteButtons = await page.$$eval(
+		'.rdg [role=gridcell] button[aria-label="행 삭제"]',
+		(found) => found.length,
+	);
+	check("the row header has no delete button", deleteButtons === 0, String(deleteButtons));
+	const confirmDialog = (title) => has("[role=alertdialog]", title);
+	const revDelete = await revOf(reorderId);
+	const single = await rowHeader("사");
+	await page.mouse.click(single.x, single.y);
+	await page.keyboard.press("Delete");
+	const askedOne = await confirmDialog('"사" 행을 삭제할까요?');
+	check("Delete on a selected row asks first", askedOne);
+	if (askedOne) await clickText("[role=alertdialog] button", "삭제");
+	check("the confirmed row is deleted", await inOrder(ROW_TITLES, "일,이,삼,오,육"));
+	check(
+		"the delete of one row is one change in the timeline",
+		(await revOf(reorderId)) === revDelete + 1 &&
+			(await has("aside ol > li:first-child", '"사" 행을 삭제했습니다')),
+	);
+	const focusInGrid = await page.evaluate(() =>
+		document.querySelector(".rdg").contains(document.activeElement),
+	);
+	check("after a delete the focus stays in the grid", focusInGrid);
+	const kept = await rowHeader("오");
+	await page.mouse.click(kept.x, kept.y);
+	await page.keyboard.press("Backspace");
+	const askedBack = await confirmDialog('"오" 행을 삭제할까요?');
+	check("Backspace on a selected row asks as well", askedBack);
+	if (askedBack) await clickText("[role=alertdialog] button", "취소");
+	await sleep(400);
+	check(
+		"a cancelled delete keeps the row",
+		(await inOrder(ROW_TITLES, "일,이,삼,오,육")) && (await revOf(reorderId)) === revDelete + 1,
+	);
+	// From the row that is not selected: a drag that starts on a selected row moves it.
+	await dragRows("육", "오");
+	await page.keyboard.press("Delete");
+	const askedTwo = await confirmDialog("행 2개를 삭제할까요?");
+	check("Delete on several rows asks for all of them", askedTwo);
+	if (askedTwo) await clickText("[role=alertdialog] button", "삭제");
+	check("the confirmed rows are deleted", await inOrder(ROW_TITLES, "일,이,삼"));
+	check(
+		"the delete of several rows is one change in the timeline",
+		(await revOf(reorderId)) === revDelete + 2 &&
+			(await has("aside ol > li:first-child", "행 2개를 삭제했습니다")),
+	);
+	await clickText(ROW_TITLES, "삼");
+	await page.keyboard.press("Delete");
+	await sleep(400);
+	const cellDialog = await page.$("[role=alertdialog]");
+	await page.keyboard.press("Escape");
+	check(
+		"Delete on a selected cell deletes no row",
+		cellDialog === null &&
+			(await inOrder(ROW_TITLES, "일,이,삼")) &&
+			(await revOf(reorderId)) === revDelete + 2,
+	);
+
 	// Cells: a drag across cells selects them, and copy and paste carry their text to another sheet.
 	const clipCreated = await call("create_workbook", {
 		title: "복사와 붙여넣기",

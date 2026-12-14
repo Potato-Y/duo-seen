@@ -140,3 +140,12 @@ export function moveRowsInputs(sheet: Sheet, block: Block, target: number): OpIn
 		return input;
 	});
 }
+
+/** The `row.delete` inputs for the whole rows that `selection` covers. Nothing for a selection of cells. */
+export function deleteRowsInputs(sheet: Sheet, selection: Selection): OpInput[] {
+	const block = selection.kind === "cells" ? null : blockOf(selection, sheet);
+	if (block === null) return [];
+	return sheet.rows
+		.slice(block.top, block.bottom + 1)
+		.map((row): OpInput => ({ op: "row.delete", sheetId: sheet.id, rowId: row.id }));
+}
