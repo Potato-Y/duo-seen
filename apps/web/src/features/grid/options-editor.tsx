@@ -34,8 +34,16 @@ export function OptionsEditor({ column, value, onChange }: OptionsEditorProps) {
 
 	const typed = query.trim();
 	const lower = typed.toLowerCase();
-	const shown = options.filter((option) => option.name.toLowerCase().includes(lower));
-	const exact = options.find((option) => option.name.toLowerCase() === lower);
+	// An option that the person just created is not in the column until the cell is written.
+	const created = picked.filter(
+		(name) => !options.some((option) => option.name.toLowerCase() === name.toLowerCase()),
+	);
+	const listed: readonly { id?: string; name: string }[] = [
+		...options,
+		...created.map((name) => ({ name })),
+	];
+	const shown = listed.filter((option) => option.name.toLowerCase().includes(lower));
+	const exact = listed.find((option) => option.name.toLowerCase() === lower);
 	const canCreate = typed !== "" && exact === undefined && !typed.includes(",");
 
 	const choose = (name: string) => {
@@ -79,14 +87,16 @@ export function OptionsEditor({ column, value, onChange }: OptionsEditorProps) {
 					const selected = picked.includes(option.name);
 					return (
 						<button
-							key={option.id}
+							key={option.id ?? option.name}
 							type="button"
 							aria-pressed={selected}
 							className="flex items-center gap-2 rounded px-2 py-1 text-left hover:bg-neutral-100 focus-visible:bg-neutral-100 focus-visible:outline-none"
 							onClick={() => choose(option.name)}
 							onKeyDown={keepEnter}
 						>
-							<span className={`truncate rounded px-1.5 py-px text-xs ${optionColor(option.id)}`}>
+							<span
+								className={`truncate rounded px-1.5 py-px text-xs ${option.id === undefined ? "bg-neutral-100 text-neutral-700" : optionColor(option.id)}`}
+							>
 								{option.name}
 							</span>
 							{selected && <Check size={14} className="ml-auto shrink-0 text-neutral-500" />}

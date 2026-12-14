@@ -421,6 +421,14 @@ try {
 			.$eval(OPTION_BOX, (input) => input.value === "" && input === document.activeElement)
 			.catch(() => false),
 	);
+	check(
+		"the list shows the new option as selected before the cell is written",
+		await page.evaluate(() =>
+			[...document.querySelectorAll("button[aria-pressed=true]")].some(
+				(button) => button.textContent.trim() === "아무말",
+			),
+		),
+	);
 	await page.keyboard.type("테스트");
 	await page.keyboard.press("Enter");
 	await sleep(200);
