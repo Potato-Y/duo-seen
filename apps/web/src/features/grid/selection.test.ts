@@ -5,6 +5,7 @@ import {
 	type Block,
 	blockOf,
 	blockRecords,
+	deleteRowsInputs,
 	extended,
 	moveRowsInputs,
 	pasteInputs,
@@ -171,4 +172,21 @@ test("selected rows dropped on a row above land before it, in their order", () =
 test("selected rows dropped on one of themselves move nothing", () => {
 	const sheet = sheetOf(start());
 	expect(moveRowsInputs(sheet, block(rows(sheet, 1, 3), sheet), 2)).toEqual([]);
+});
+
+test("a delete of selected rows removes those rows in one change", () => {
+	const log = start();
+	const sheet = sheetOf(log);
+	const deleted = write(log, deleteRowsInputs(sheet, rows(sheet, 3, 1)));
+	expect(names(sheetOf(deleted))).toBe("ae");
+	expect(deleted.state.rev).toBe(log.state.rev + 1);
+	expect(names(sheetOf(write(log, deleteRowsInputs(sheet, { kind: "all" }))))).toBe("");
+});
+
+test("a delete of selected cells, or of rows that are gone, removes nothing", () => {
+	const log = start();
+	const sheet = sheetOf(log);
+	expect(deleteRowsInputs(sheet, cells(sheet, [0, 0], [2, 1]))).toEqual([]);
+	const gone = sheetOf(write(log, [{ op: "row.delete", sheetId: "s1", rowId: rowId(sheet, 1) }]));
+	expect(deleteRowsInputs(gone, rows(sheet, 1, 2))).toEqual([]);
 });

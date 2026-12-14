@@ -7,18 +7,9 @@ import { FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu } from "../../shared/ui/menu.tsx";
-import { PromptDialog } from "../../shared/ui/prompt-dialog.tsx";
+import { NameBox } from "../../shared/ui/name-box.tsx";
+import { unusedSheetName } from "./sheet-name.ts";
 import { useWorkbookState, useWrite } from "./workbook-context.tsx";
-
-type SheetDialog = { readonly kind: "rename" | "delete"; readonly sheet: Sheet } | null;
-
-function unusedSheetName(sheets: readonly Sheet[]): string {
-	const taken = new Set(sheets.map((sheet) => sheet.name.toLowerCase()));
-	for (let n = sheets.length + 1; ; n++) {
-		const name = m.defaultSheetName(n);
-		if (!taken.has(name.toLowerCase())) return name;
-	}
-}
 
 type SheetTabsProps = {
 	activeSheetId: SheetId | undefined;
@@ -28,7 +19,9 @@ type SheetTabsProps = {
 export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 	const { workbook } = useWorkbookState();
 	const write = useWrite();
-	const [dialog, setDialog] = useState<SheetDialog>(null);
+	const [deleting, setDeleting] = useState<Sheet | null>(null);
+	// The sheet whose name is in a text box in its tab.
+	const [editing, setEditing] = useState<SheetId | null>(null);
 	const [dragged, setDragged] = useState<SheetId | null>(null);
 	const [over, setOver] = useState<SheetId | null>(null);
 	const ids = workbook.sheets.map((sheet) => sheet.id);
@@ -51,8 +44,26 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 			},
 		]);
 		const added = change?.ops.find((op) => op.op === "sheet.add");
-		if (added?.op === "sheet.add") onSelect(added.sheet.id);
+		if (added?.op !== "sheet.add") return;
+		onSelect(added.sheet.id);
+		setEditing(added.sheet.id);
 	};
+	const stopEditing = (sheetId: SheetId) =>
+		setEditing((current) => (current === sheetId ? null : current));
+	const renameSheet = async (sheet: Sheet, name: string) => {
+		const done =
+			name === sheet.name ||
+			(await write([{ op: "sheet.update", sheetId: sheet.id, name }])) !== undefined;
+		if (done) stopEditing(sheet.id);
+		return done;
+	};
+	// Sheet names are unique without case, as `prepare` checks.
+	const nameProblem = (sheet: Sheet, name: string) =>
+		workbook.sheets.some(
+			(other) => other.id !== sheet.id && other.name.toLowerCase() === name.toLowerCase(),
+		)
+			? m.sheetNameTaken
+			: null;
 
 	return (
 		<nav
@@ -61,6 +72,7 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 		>
 			{workbook.sheets.map((sheet, index) => {
 				const active = sheet.id === activeSheetId;
+				const named = sheet.id === editing;
 				const left = ids[index - 1];
 				const right = ids[index + 1];
 				const droppable = dragged !== null && dragged !== sheet.id;
@@ -75,9 +87,12 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 					// biome-ignore lint/a11y/noStaticElementInteractions: drag is the mouse path, the sheet menu moves a sheet by keyboard.
 					<div
 						key={sheet.id}
-						draggable
+						// A draggable tab would turn a mouse selection in its text box into a drag.
+						draggable={!named}
 						className={`flex shrink-0 items-center border-b-2 ${active ? "border-neutral-900" : "border-transparent"} ${dragged === sheet.id ? "opacity-50" : ""} ${mark}`}
 						onDragStart={(event) => {
+							// Text dragged out of the text box is not the tab.
+							if (named) return;
 							event.dataTransfer.effectAllowed = "move";
 							// Firefox starts a drag only when it carries data.
 							event.dataTransfer.setData("text/plain", sheet.name);
@@ -101,15 +116,27 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 							endDrag();
 						}}
 					>
-						<button
-							type="button"
-							aria-current={active ? "page" : undefined}
-							className={`rounded px-2 py-2 text-sm ${active ? "font-medium text-neutral-900" : "text-neutral-500 hover:text-neutral-900"} ${FOCUS}`}
-							onClick={() => onSelect(sheet.id)}
-							onDoubleClick={() => setDialog({ kind: "rename", sheet })}
-						>
-							{sheet.name}
-						</button>
+						{named ? (
+							<div className="w-40 py-1.5">
+								<NameBox
+									label={m.sheetName}
+									initial={sheet.name}
+									problem={(name) => nameProblem(sheet, name)}
+									onCommit={(name) => renameSheet(sheet, name)}
+									onCancel={() => stopEditing(sheet.id)}
+								/>
+							</div>
+						) : (
+							<button
+								type="button"
+								aria-current={active ? "page" : undefined}
+								className={`rounded px-2 py-2 text-sm ${active ? "font-medium text-neutral-900" : "text-neutral-500 hover:text-neutral-900"} ${FOCUS}`}
+								onClick={() => onSelect(sheet.id)}
+								onDoubleClick={() => setEditing(sheet.id)}
+							>
+								{sheet.name}
+							</button>
+						)}
 						{active && (
 							<Menu
 								entries={[
@@ -117,7 +144,7 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 										kind: "item",
 										label: m.renameSheet,
 										icon: <Pencil size={14} />,
-										onSelect: () => setDialog({ kind: "rename", sheet }),
+										onSelect: () => setEditing(sheet.id),
 									},
 									{
 										kind: "item",
@@ -138,7 +165,7 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 										label: m.deleteSheet,
 										icon: <Trash2 size={14} />,
 										danger: true,
-										onSelect: () => setDialog({ kind: "delete", sheet }),
+										onSelect: () => setDeleting(sheet),
 									},
 								]}
 								trigger={
@@ -154,27 +181,15 @@ export function SheetTabs({ activeSheetId, onSelect }: SheetTabsProps) {
 			<IconButton label={m.addSheet} onClick={() => void addSheet()}>
 				<Plus size={16} />
 			</IconButton>
-			<PromptDialog
-				open={dialog?.kind === "rename"}
-				onOpenChange={(open) => !open && setDialog(null)}
-				title={m.renameSheet}
-				label={m.sheetName}
-				initial={dialog?.sheet.name ?? ""}
-				onSubmit={(name) => {
-					if (dialog !== null && name !== dialog.sheet.name) {
-						void write([{ op: "sheet.update", sheetId: dialog.sheet.id, name }]);
-					}
-				}}
-			/>
 			<ConfirmDialog
-				open={dialog?.kind === "delete"}
-				onOpenChange={(open) => !open && setDialog(null)}
-				title={m.deleteSheetTitle(dialog?.sheet.name ?? "")}
+				open={deleting !== null}
+				onOpenChange={(open) => !open && setDeleting(null)}
+				title={m.deleteSheetTitle(deleting?.name ?? "")}
 				description={m.deleteSheetBody}
 				confirmLabel={m.delete}
 				danger
 				onConfirm={() => {
-					if (dialog !== null) void write([{ op: "sheet.delete", sheetId: dialog.sheet.id }]);
+					if (deleting !== null) void write([{ op: "sheet.delete", sheetId: deleting.id }]);
 				}}
 			/>
 		</nav>

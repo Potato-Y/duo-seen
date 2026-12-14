@@ -1,6 +1,7 @@
 import { type CellInput, type CellValue, type Column, isSafeUrl } from "@duo-seen/core";
 import { ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isComposing } from "../../shared/keys.ts";
 import { m } from "../../shared/messages.ts";
 import { FOCUS } from "../../shared/ui/classes.ts";
 import { CellEditor, CellView } from "../grid/index.ts";
@@ -54,7 +55,7 @@ export function FieldEditor({ column, value, onCommit }: FieldEditorProps) {
 				}}
 				onKeyDown={(event) => {
 					if (event.key === "Escape") finish(false);
-					if (event.key === "Enter") finish(true);
+					if (event.key === "Enter" && !isComposing(event)) finish(true);
 				}}
 			>
 				<CellEditor

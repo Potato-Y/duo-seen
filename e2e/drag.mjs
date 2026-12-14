@@ -204,6 +204,22 @@ try {
 		(await selectedHeaders()) === "2,3",
 		await selectedHeaders(),
 	);
+	// A row selected with the mouse alone holds the focus in the grid, so the Delete key reaches it.
+	const catl = await (await header("CATL")).boundingBox();
+	await page.mouse.click(catl.x + 8, catl.y + catl.height / 2);
+	await page.keyboard.press("Delete");
+	await sleep(300);
+	const asked = await page.$$eval("[role=alertdialog]", (found) =>
+		found.map((el) => el.textContent).join(""),
+	);
+	check(
+		"a row selected with the mouse and the Delete key open the delete dialog",
+		// The first column is Revenue since the column move above.
+		asked.includes('Delete the row "76.2"?'),
+		asked,
+	);
+	await page.keyboard.press("Escape");
+	await sleep(300);
 
 	// Cells: a drag across cells selects them, and copy and paste carry their text.
 	const cell = (text) => byText("[role=gridcell]", text);

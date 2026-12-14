@@ -389,6 +389,54 @@ try {
 		/user owner .*매출: 9.1 → 9.5/.test(changes),
 	);
 
+	// The person types new options into a multi-select cell with a Korean input method.
+	const tags = await page.evaluateHandle(() =>
+		[...document.querySelectorAll(".rdg-row")]
+			.find((row) => row.textContent.includes("파나소닉"))
+			.querySelector('[role="gridcell"][aria-colindex="6"]'),
+	);
+	await tags.click({ count: 2 });
+	const OPTION_BOX = 'input[aria-label="옵션을 검색하거나 새로 만드세요"]';
+	await page.waitForSelector(OPTION_BOX, { timeout: 6000 });
+	await page.keyboard.type("아무말");
+	// The Enter that ends the last syllable arrives as a composing key, in one of two forms.
+	await page.$eval(OPTION_BOX, (input) => {
+		input.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+		);
+		input.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true }),
+		);
+	});
+	await sleep(200);
+	check(
+		"an Enter that ends a composed syllable does not create an option",
+		(await page.$eval(OPTION_BOX, (input) => input.value).catch(() => null)) === "아무말",
+	);
+	await page.keyboard.press("Enter");
+	await sleep(200);
+	check(
+		"Enter on a new option adds it and keeps the box open and empty for the next one",
+		await page
+			.$eval(OPTION_BOX, (input) => input.value === "" && input === document.activeElement)
+			.catch(() => false),
+	);
+	await page.keyboard.type("테스트");
+	await page.keyboard.press("Enter");
+	await sleep(200);
+	await page.keyboard.press("Enter");
+	await sleep(500);
+	const tagged = (await call("read_rows", { workbook: id, sheet: "제조사" }))
+		.split("\n")
+		.find((line) => line.includes("파나소닉"));
+	check(
+		"two typed options are both created and both selected, and nothing else",
+		tagged?.includes("아무말") &&
+			tagged.includes("테스트") &&
+			!/,말|말,/.test(tagged.replace("아무말", "")),
+		tagged,
+	);
+
 	// The person writes a description for their own edit.
 	await (await page.$("aside ol > li:first-child button[aria-haspopup]")).click();
 	await clickMenuItem(/설명 편집/);
@@ -1330,6 +1378,181 @@ try {
 	await page.mouse.up();
 	await sleep(300);
 	check("a press that the page lost moves no row", (await revOf(reorderId)) === revHeld);
+
+	// Rows: the Delete key deletes the selected rows after a confirm. The row header has no button for it.
+	await call("write_rows", {
+		workbook: reorderId,
+		sheet: "가",
+		reason: "행 삭제 확인용 행 추가",
+		rows: ["사", "오", "육"].map((name) => ({ cells: { A: name } })),
+	});
+	await inOrder(ROW_TITLES, "일,이,삼,사,오,육");
+	const deleteButtons = await page.$$eval(
+		'.rdg [role=gridcell] button[aria-label="행 삭제"]',
+		(found) => found.length,
+	);
+	check("the row header has no delete button", deleteButtons === 0, String(deleteButtons));
+	const confirmDialog = (title) => has("[role=alertdialog]", title);
+	const revDelete = await revOf(reorderId);
+	const single = await rowHeader("사");
+	await page.mouse.click(single.x, single.y);
+	await page.keyboard.press("Delete");
+	const askedOne = await confirmDialog('"사" 행을 삭제할까요?');
+	check("Delete on a selected row asks first", askedOne);
+	if (askedOne) await clickText("[role=alertdialog] button", "삭제");
+	check("the confirmed row is deleted", await inOrder(ROW_TITLES, "일,이,삼,오,육"));
+	check(
+		"the delete of one row is one change in the timeline",
+		(await revOf(reorderId)) === revDelete + 1 &&
+			(await has("aside ol > li:first-child", '"사" 행을 삭제했습니다')),
+	);
+	const focusInGrid = await page.evaluate(() =>
+		document.querySelector(".rdg").contains(document.activeElement),
+	);
+	check("after a delete the focus stays in the grid", focusInGrid);
+	const kept = await rowHeader("오");
+	await page.mouse.click(kept.x, kept.y);
+	await page.keyboard.press("Backspace");
+	const askedBack = await confirmDialog('"오" 행을 삭제할까요?');
+	check("Backspace on a selected row asks as well", askedBack);
+	if (askedBack) await clickText("[role=alertdialog] button", "취소");
+	await sleep(400);
+	check(
+		"a cancelled delete keeps the row",
+		(await inOrder(ROW_TITLES, "일,이,삼,오,육")) && (await revOf(reorderId)) === revDelete + 1,
+	);
+	// From the row that is not selected: a drag that starts on a selected row moves it.
+	await dragRows("육", "오");
+	await page.keyboard.press("Delete");
+	const askedTwo = await confirmDialog("행 2개를 삭제할까요?");
+	check("Delete on several rows asks for all of them", askedTwo);
+	if (askedTwo) await clickText("[role=alertdialog] button", "삭제");
+	check("the confirmed rows are deleted", await inOrder(ROW_TITLES, "일,이,삼"));
+	check(
+		"the delete of several rows is one change in the timeline",
+		(await revOf(reorderId)) === revDelete + 2 &&
+			(await has("aside ol > li:first-child", "행 2개를 삭제했습니다")),
+	);
+	await clickText(ROW_TITLES, "삼");
+	await page.keyboard.press("Delete");
+	await sleep(400);
+	const cellDialog = await page.$("[role=alertdialog]");
+	await page.keyboard.press("Escape");
+	check(
+		"Delete on a selected cell deletes no row",
+		cellDialog === null &&
+			(await inOrder(ROW_TITLES, "일,이,삼")) &&
+			(await revOf(reorderId)) === revDelete + 2,
+	);
+
+	// Sheet names: a new sheet is named `Sheet N` on a Korean page, and the person names it in
+	// its tab. A double click on a tab renames the sheet in the same text box.
+	const namesCreated = await call("create_workbook", {
+		title: "시트 이름",
+		reason: "시트 이름 확인용 workbook 생성",
+	});
+	const namesId = /workbook (\S+)/.exec(namesCreated)?.[1];
+	await page.goto(`${base}/w/${encodeURIComponent(namesId)}`);
+	const NAME_BOX = 'nav[aria-label="시트"] input[aria-label="시트 이름"]';
+	const TIMELINE = "aside ol > li";
+	const timelineHas = (count) =>
+		page
+			.waitForFunction((s, n) => document.querySelectorAll(s).length === n, {}, TIMELINE, count)
+			.then(
+				() => true,
+				() => false,
+			);
+	const sheetNameBox = async () =>
+		(await nameBox('nav[aria-label="시트"]', "시트 이름"))?.evaluate((input) => ({
+			value: input.value,
+			focused: document.activeElement === input,
+			selected: input.selectionStart === 0 && input.selectionEnd === input.value.length,
+		})) ?? null;
+	const renameTab = async (name) => {
+		const handle = await page.evaluateHandle(
+			(s, t) => [...document.querySelectorAll(s)].find((el) => el.textContent.trim() === t),
+			`${SHEET_TABS} > button`,
+			name,
+		);
+		await handle.asElement().click({ count: 2 });
+		return sheetNameBox();
+	};
+	check("the names workbook shows its first sheet", await inOrder(SHEET_TABS, "Sheet 1"));
+	const namesRev = await revOf(namesId);
+	const namesEntries = await page.$$eval(TIMELINE, (items) => items.length);
+	await page.click('nav[aria-label="시트"] button[aria-label="시트 추가"]');
+	const added = await sheetNameBox();
+	check(
+		"a new sheet on a Korean page is named Sheet 2 and its tab holds the name, focused and selected",
+		JSON.stringify(added) === JSON.stringify({ value: "Sheet 2", focused: true, selected: true }),
+		JSON.stringify(added),
+	);
+	await page.keyboard.type("조사 대상");
+	await page.keyboard.press("Enter");
+	check(
+		"a name typed in the new tab renames the sheet, and the whole flow is two changes",
+		(await inOrder(SHEET_TABS, "Sheet 1,조사 대상")) &&
+			(await page.$(NAME_BOX)) === null &&
+			(await revOf(namesId)) === namesRev + 2 &&
+			(await timelineHas(namesEntries + 2)) &&
+			(await has(`${TIMELINE}:first-child`, '시트 이름 변경: "Sheet 2" → "조사 대상"')),
+		`rev ${(await revOf(namesId)) - namesRev}`,
+	);
+
+	await page.click('nav[aria-label="시트"] button[aria-label="시트 추가"]');
+	const escaped = await sheetNameBox();
+	await page.keyboard.press("Escape");
+	check(
+		"Escape in the tab of a new sheet keeps Sheet 3 and writes only the add",
+		escaped?.value === "Sheet 3" &&
+			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,Sheet 3")) &&
+			(await page.$(NAME_BOX)) === null &&
+			(await revOf(namesId)) === namesRev + 3,
+		JSON.stringify(escaped),
+	);
+
+	const doubled = await renameTab("Sheet 3");
+	await page.keyboard.type("비교");
+	await page.keyboard.press("Enter");
+	check(
+		"a double click on a tab opens its name in a text box, and Enter renames the sheet",
+		doubled?.value === "Sheet 3" &&
+			doubled.focused &&
+			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,비교")) &&
+			(await revOf(namesId)) === namesRev + 4,
+		JSON.stringify(doubled),
+	);
+
+	await renameTab("비교");
+	await page.keyboard.type("sheet 1");
+	const taken = await has(
+		'nav[aria-label="시트"] [role=alert]',
+		"같은 이름의 시트가 이미 있습니다",
+	);
+	await page.keyboard.press("Enter");
+	await sleep(300);
+	const stillOpen = (await page.$(NAME_BOX)) !== null;
+	await page.keyboard.press("Escape");
+	check(
+		"a name that another sheet has in any case shows the problem and writes nothing",
+		taken &&
+			stillOpen &&
+			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,비교")) &&
+			(await revOf(namesId)) === namesRev + 4,
+		JSON.stringify({ taken, stillOpen }),
+	);
+
+	await page.click('button[aria-label="\\"비교\\" 시트 옵션"]');
+	await clickMenuItem(/이름 바꾸기/);
+	// The menu returns the focus to its trigger after it closes, unless the text box took it.
+	await sleep(300);
+	const fromMenu = await sheetNameBox();
+	await page.keyboard.press("Escape");
+	check(
+		"Rename in the sheet menu opens the same text box in the tab, focused",
+		fromMenu?.value === "비교" && fromMenu.focused && (await revOf(namesId)) === namesRev + 4,
+		JSON.stringify(fromMenu),
+	);
 
 	// Cells: a drag across cells selects them, and copy and paste carry their text to another sheet.
 	const clipCreated = await call("create_workbook", {
