@@ -61,14 +61,47 @@ An update does not touch `~/duo-seen`.
 
 ### With Docker
 
-To run duo-seen without Node.js on your PC, build the image in the `duo-seen` folder and run it:
+With Docker, duo-seen runs in the background and starts again when your PC restarts. You do not need Node.js on your PC.
+
+Get the source and build the image:
 
 ```sh
+git clone https://github.com/Potato-Y/duo-seen.git
+cd duo-seen
 docker build -t duo-seen .
-docker run --rm -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
 ```
 
-Inside a container the server cannot tell your own PC from the network, so it requires an access token. The container log (`docker logs <container>`) prints the browser address with the token in it, and the token for your agents. To choose the token yourself, add `-e DUO_SEEN_TOKEN=<a long random string>`. The data is in the volume `duo-seen-data`.
+Start it once:
+
+```sh
+docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
+```
+
+Inside a container the server cannot tell your own PC from the network, so it requires an access token. Print the addresses, which hold the token:
+
+```sh
+docker logs duo-seen
+```
+
+Open the `Web` address in your browser, and add it to your bookmarks. Your browser keeps the token only until you close it, and the bookmarked address holds the token. Give the `MCP` address and the token to your agents, as the next section describes. The token stays the same until you remove the data. To choose it yourself, add `-e DUO_SEEN_TOKEN=<a long random string>` to `docker run`.
+
+| To do this | Run |
+| --- | --- |
+| Stop duo-seen | `docker stop duo-seen` |
+| Start it again | `docker start duo-seen` |
+| Read its messages | `docker logs duo-seen` |
+
+Your workbooks are in the volume `duo-seen-data`. They stay when you stop, remove, or replace the container.
+
+To update, build the new image and replace the container. Stop the container before you remove it:
+
+```sh
+git pull
+docker build -t duo-seen .
+docker stop duo-seen
+docker rm duo-seen
+docker run -d --name duo-seen --restart unless-stopped -p 127.0.0.1:4820:4820 -v duo-seen-data:/data duo-seen
+```
 
 ## Connect an agent
 
