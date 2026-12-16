@@ -113,8 +113,12 @@ async function workbook(response: Promise<Response>): Promise<Workbook> {
 	return (await response).json();
 }
 
+/** The first sheet and its column are named in the page language (ADR 0018). */
 export function createWorkbook(title: string, folder?: string): Promise<Workbook> {
-	const body = folder === undefined ? { title } : { title, folder };
+	const sheets = [
+		{ name: m.defaultSheetName(1), columns: [{ name: m.defaultColumnName, type: "text" }] },
+	];
+	const body = folder === undefined ? { title, sheets } : { title, folder, sheets };
 	return workbook(request("/api/workbooks", { method: "POST", body }));
 }
 

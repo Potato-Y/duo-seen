@@ -67,7 +67,7 @@ Folders follow features.
 | --- | --- |
 | `app/` | The entry point, the router, the page shells. `workbook-shell.tsx` holds the left sidebar and stays mounted while the workbook changes. |
 | `features/library/` | The tree of folders and workbooks: the home page with its search, and the left sidebar of the workbook page. Create, move, rename, and delete. The trash page at `/trash` with its restore dialog. `folder-picker.tsx` is the list of folders of the move dialog and the restore dialog. `build-tree.ts` holds the pure parts: the tree, the search, the free name of a new folder, and the targets of a move. The home page tree and the trash page share the checkboxes of several items: `selection.ts` holds the checked items, the targets of a delete of them, and `useRunEach`, which sends one request per item; `selection-bar.tsx` is the bar with the count and the actions. |
-| `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. `sheet-name.ts` holds the name of a new sheet, `Sheet N` in every language. |
+| `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. `sheet-name.ts` holds the name of a new sheet, the first free `Sheet N` or `시트 N` of the page language. |
 | `features/grid/` | The table, one renderer and one editor per column type, the column menu. `selection.ts` holds the selection and the inputs of a paste, a row move, and a row delete. `clipboard.ts` reads and writes the tab separated text of the clipboard. |
 | `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |
 | `features/timeline/` | The timeline panel, description editing, restore. |
@@ -77,7 +77,7 @@ Folders follow features.
 - A feature imports from `shared/` and from `@duo-seen/core`. A feature imports another feature only through that feature's `index.ts`.
 - `shared/` imports no feature.
 - Every user-visible string lives in `shared/messages.ts`. Add each new string to both `en` and `ko`.
-- A default name that is stored as data, such as the title of a new workbook, is not a translated string. It lives in `shared/default-names.ts` and is English in every page language.
+- A default name that is stored as data, such as the title of a new workbook, is a message in the page language, like every other string (ADR 0018). A name already stored is not renamed.
 - `messages.ts` reads the language once, at load, from `currentLanguage()` in `shared/language.ts`: the choice stored on the settings page, else the first browser language that the app has, else English. A new choice reloads the page, so `m`, `LOCALE`, and every `Intl` formatter built from it stay constants.
 
 ## Where new code goes

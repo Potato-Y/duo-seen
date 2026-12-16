@@ -219,6 +219,25 @@ try {
 				() => false,
 			)),
 	);
+	// The default names follow the page language. Escape closes each draft and creates nothing.
+	const draftValue = async (button, label) => {
+		await page.click(`main button[aria-label="${button}"]`);
+		const box = await page
+			.waitForSelector(`main input[aria-label="${label}"]`, { timeout: 3000 })
+			.catch(() => null);
+		const value = await box?.evaluate((input) => input.value);
+		await page.keyboard.press("Escape");
+		return value;
+	};
+	const enDrafts = [
+		await draftValue("New workbook", "Title of the new workbook"),
+		await draftValue("New folder", "Name of the new folder"),
+	].join(", ");
+	check(
+		"an English page offers English default names for a new workbook and a new folder",
+		enDrafts === "Untitled workbook, New folder",
+		enDrafts,
+	);
 	await page.goto(`${base}/w/${encodeURIComponent(id)}`);
 	const sidebarSettings = await page
 		.waitForSelector('nav a[href="/settings"]', { timeout: 6000 })
@@ -262,7 +281,7 @@ try {
 	}));
 	check(
 		"a new workbook starts as a draft row with the default title, focused and selected",
-		draftState?.value === "Untitled workbook" && draftState.focused && draftState.selected,
+		draftState?.value === "제목 없는 워크북" && draftState.focused && draftState.selected,
 		JSON.stringify(draftState),
 	);
 	await page.keyboard.press("Escape");
@@ -311,6 +330,14 @@ try {
 			homeMade.title === "홈에서 만든 워크북" &&
 			(await has("header", "홈에서 만든 워크북")),
 		`${homeMade.rev} ${homeMade.title}`,
+	);
+	const homeSheets = JSON.stringify(
+		homeMade.sheets?.map((sheet) => [sheet.name, ...sheet.columns.map((column) => column.name)]),
+	);
+	check(
+		"a workbook made on a Korean page has its first sheet and column named in Korean",
+		homeSheets === '[["시트 1","이름"]]',
+		homeSheets,
 	);
 	await page.goto(`${base}/`);
 	check(
@@ -792,17 +819,17 @@ try {
 	const secondDefault = await (await newFolderBox())?.evaluate((input) => input.value);
 	await page.keyboard.press("Enter");
 	await sleep(300);
-	const defaults = (await libraryNow()).folders.filter((path) => path.startsWith("New folder"));
+	const defaults = (await libraryNow()).folders.filter((path) => path.startsWith("새 폴더"));
 	check(
-		"a new folder takes the default name, and the next one the next free name",
-		firstDefault === "New folder" &&
-			secondDefault === "New folder 2" &&
-			defaults.join(",") === "New folder,New folder 2" &&
-			(await has("nav button[aria-expanded]", "New folder 2")),
+		"a new folder takes the Korean default name, and the next one the next free name",
+		firstDefault === "새 폴더" &&
+			secondDefault === "새 폴더 2" &&
+			defaults.join(",") === "새 폴더,새 폴더 2" &&
+			(await has("nav button[aria-expanded]", "새 폴더 2")),
 		`${firstDefault} ${secondDefault} ${defaults.join(",")}`,
 	);
-	await folderMenu("New folder", /폴더 삭제/);
-	await folderMenu("New folder 2", /폴더 삭제/);
+	await folderMenu("새 폴더", /폴더 삭제/);
+	await folderMenu("새 폴더 2", /폴더 삭제/);
 
 	const sentBefore = creates.length;
 	await newFolderBox();
@@ -849,7 +876,7 @@ try {
 	await page.keyboard.press("Enter");
 	check(
 		"a workbook created from the folder menu opens",
-		await has("nav a[aria-current=page]", "Untitled workbook"),
+		await has("nav a[aria-current=page]", "제목 없는 워크북"),
 	);
 	const made = (await libraryNow()).workbooks.find((w) => w.folder === "자료");
 	check("the new workbook is in that folder", made !== undefined, JSON.stringify(made?.folder));
@@ -869,12 +896,12 @@ try {
 	check(
 		"the move dialog moves the workbook, and its page stays open",
 		(await libraryNow()).workbooks.find((w) => w.id === made?.id)?.folder === "연구" &&
-			(await has("nav a[aria-current=page]", "Untitled workbook")),
+			(await has("nav a[aria-current=page]", "제목 없는 워크북")),
 	);
 
 	await (await ownMenu()).asElement().click();
 	await clickMenuItem(/이름 바꾸기/);
-	const titleBox = await nameBox("nav", '"Untitled workbook" 워크북의 새 제목');
+	const titleBox = await nameBox("nav", '"제목 없는 워크북" 워크북의 새 제목');
 	await page.keyboard.type("사이드바에서 바꾼 제목");
 	await page.keyboard.press("Enter");
 	check(
@@ -1453,8 +1480,8 @@ try {
 			(await revOf(reorderId)) === revDelete + 2,
 	);
 
-	// Sheet names: a new sheet is named `Sheet N` on a Korean page, and the person names it in
-	// its tab. A double click on a tab renames the sheet in the same text box.
+	// Sheet names: an agent's workbook starts with `Sheet 1`, a new sheet is named `시트 N` on a
+	// Korean page, and the person names it in its tab. A double click on a tab renames the sheet in the same text box.
 	const namesCreated = await call("create_workbook", {
 		title: "시트 이름",
 		reason: "시트 이름 확인용 workbook 생성",
@@ -1491,13 +1518,13 @@ try {
 	await page.click('nav[aria-label="시트"] button[aria-label="시트 추가"]');
 	const added = await sheetNameBox();
 	check(
-		"a new sheet on a Korean page is named Sheet 2 and its tab holds the name, focused and selected",
-		JSON.stringify(added) === JSON.stringify({ value: "Sheet 2", focused: true, selected: true }),
+		"a new sheet on a Korean page is named 시트 2 and its tab holds the name, focused and selected",
+		JSON.stringify(added) === JSON.stringify({ value: "시트 2", focused: true, selected: true }),
 		JSON.stringify(added),
 	);
 	check(
-		"the first column of a new sheet on a Korean page is named Name",
-		await has(".rdg [role=columnheader]", "Name"),
+		"the first column of a new sheet on a Korean page is named 이름",
+		await has(".rdg [role=columnheader]", "이름"),
 	);
 	await page.keyboard.type("조사 대상");
 	await page.keyboard.press("Enter");
@@ -1507,7 +1534,7 @@ try {
 			(await page.$(NAME_BOX)) === null &&
 			(await revOf(namesId)) === namesRev + 2 &&
 			(await timelineHas(namesEntries + 2)) &&
-			(await has(`${TIMELINE}:first-child`, '시트 이름 변경: "Sheet 2" → "조사 대상"')),
+			(await has(`${TIMELINE}:first-child`, '시트 이름 변경: "시트 2" → "조사 대상"')),
 		`rev ${(await revOf(namesId)) - namesRev}`,
 	);
 
@@ -1515,20 +1542,20 @@ try {
 	const escaped = await sheetNameBox();
 	await page.keyboard.press("Escape");
 	check(
-		"Escape in the tab of a new sheet keeps Sheet 3 and writes only the add",
-		escaped?.value === "Sheet 3" &&
-			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,Sheet 3")) &&
+		"Escape in the tab of a new sheet keeps 시트 3 and writes only the add",
+		escaped?.value === "시트 3" &&
+			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,시트 3")) &&
 			(await page.$(NAME_BOX)) === null &&
 			(await revOf(namesId)) === namesRev + 3,
 		JSON.stringify(escaped),
 	);
 
-	const doubled = await renameTab("Sheet 3");
+	const doubled = await renameTab("시트 3");
 	await page.keyboard.type("비교");
 	await page.keyboard.press("Enter");
 	check(
 		"a double click on a tab opens its name in a text box, and Enter renames the sheet",
-		doubled?.value === "Sheet 3" &&
+		doubled?.value === "시트 3" &&
 			doubled.focused &&
 			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,비교")) &&
 			(await revOf(namesId)) === namesRev + 4,

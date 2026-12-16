@@ -8,7 +8,7 @@ import {
 } from "@duo-seen/core";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { type Caller, DEFAULT_SHEET, type WorkbookService } from "../service/workbook-service.ts";
+import type { Caller, WorkbookService } from "../service/workbook-service.ts";
 import {
 	cellsOf,
 	columnOf,
@@ -293,21 +293,11 @@ export function registerWriteTools(
 		},
 		(args, ctx) =>
 			textResult(async () => {
-				const sheets = args.sheets?.map(
-					(sheet): OpInput => ({
-						op: "sheet.add",
-						name: sheet.name,
-						...given("columns", sheet.columns),
-					}),
-				);
-				const inputs: OpInput[] = [
-					...(args.info === undefined ? [] : [{ op: "workbook.update" as const, info: args.info }]),
-					...(sheets === undefined || sheets.length === 0 ? [DEFAULT_SHEET] : sheets),
-				];
 				const state = await service.createWorkbook(caller(ctx), {
 					title: args.title,
 					folder: args.folder,
-					inputs,
+					info: args.info,
+					sheets: args.sheets,
 					reason: args.reason,
 				});
 				const lines = state.sheets.map(

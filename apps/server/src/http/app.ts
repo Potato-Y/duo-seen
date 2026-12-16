@@ -49,7 +49,13 @@ const STATUS = {
 } as const satisfies Record<ErrorCode, number>;
 
 // The service checks the title and the inputs, for MCP as well. Routes check only the envelope.
-const CreateBody = z.object({ title: z.string(), folder: z.string().optional() });
+const CreateBody = z.object({
+	title: z.string(),
+	folder: z.string().optional(),
+	sheets: z
+		.array(z.object({ name: z.string(), columns: z.array(z.unknown()).optional() }))
+		.optional(),
+});
 const MoveWorkbookBody = z.object({ folder: z.string() });
 const FolderBody = z.object({ path: z.string() });
 const MoveFolderBody = z.object({ from: z.string(), to: z.string() });
@@ -175,8 +181,8 @@ export function createApp(options: AppOptions): Hono {
 	);
 	app.get("/api/workbooks", async (c) => c.json(await service.listWorkbooks(OWNER)));
 	app.post("/api/workbooks", async (c) => {
-		const { title, folder } = await body(c, CreateBody);
-		return c.json(await service.createWorkbook(OWNER, { title, folder }), 201);
+		const { title, folder, sheets } = await body(c, CreateBody);
+		return c.json(await service.createWorkbook(OWNER, { title, folder, sheets }), 201);
 	});
 	app.post("/api/workbooks/:id/move", async (c) => {
 		const { folder } = await body(c, MoveWorkbookBody);

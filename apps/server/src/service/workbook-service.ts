@@ -69,7 +69,7 @@ export type ChangeQuery = {
 	readonly from: "newest" | "oldest";
 };
 
-export const DEFAULT_SHEET: OpInput = {
+const DEFAULT_SHEET: OpInput = {
 	op: "sheet.add",
 	name: "Sheet 1",
 	columns: [{ name: "Name", type: "text" }],
@@ -170,15 +170,16 @@ export function createWorkbookService(store: WorkbookStore) {
 		},
 
 		/**
-		 * Creates a workbook in `folder`, which is created when it is missing. Without `inputs` it
-		 * gets one sheet with one text column.
+		 * Creates a workbook in `folder`, which is created when it is missing. Each of `sheets` adds a
+		 * sheet. Without any it gets one sheet with one text column.
 		 */
 		async createWorkbook(
 			caller: Caller,
 			request: {
 				title: string;
 				folder?: string | undefined;
-				inputs?: readonly unknown[];
+				info?: string | undefined;
+				sheets?: readonly { name: string; columns?: readonly unknown[] | undefined }[] | undefined;
 				reason?: string | null;
 			},
 		): Promise<Workbook> {
@@ -187,10 +188,17 @@ export function createWorkbookService(store: WorkbookStore) {
 			const title = parsed(TitleSchema, request.title, "title");
 			const folder = folderOf(request.folder ?? "");
 			const id = newWorkbookId();
-			const inputs: readonly OpInput[] =
-				request.inputs === undefined
-					? [DEFAULT_SHEET]
-					: parsed(OpInputsSchema, request.inputs, "input");
+			const sheets = request.sheets ?? [];
+			const inputs = parsed(
+				OpInputsSchema,
+				[
+					...(request.info === undefined ? [] : [{ op: "workbook.update", info: request.info }]),
+					...(sheets.length === 0
+						? [DEFAULT_SHEET]
+						: sheets.map((sheet) => ({ op: "sheet.add", ...sheet }))),
+				],
+				"input",
+			);
 			return store.create(id, folder, (ts) => ({
 				...prepareCreate(emptyWorkbook(id, title, ts), inputs),
 				actor: caller.actor,

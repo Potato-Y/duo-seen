@@ -24,7 +24,7 @@ This is the reference for the routes that the web client uses. The server serves
 | Method and path | Body | Returns |
 | --- | --- | --- |
 | `GET /api/workbooks` | | `{ folders, workbooks }`. `folders` is every folder path, sorted, empty folders included. `workbooks` is `WorkbookSummary[]`: `id`, `title`, `folder`, `rev`, `updatedAt`, and per sheet `id`, `name`, `rows`. |
-| `POST /api/workbooks` | `{ title, folder? }` | 201 and the new `Workbook`. It has one sheet with one text column. A missing folder on the path is created. |
+| `POST /api/workbooks` | `{ title, folder?, sheets? }` | 201 and the new `Workbook`. Each of `sheets`, `{ name, columns?: [{ name, type, options? }] }`, adds a sheet, as the `sheets` of `create_workbook` do. Without them it has the sheet `Sheet 1` with the text column `Name`. A missing folder on the path is created. |
 | `POST /api/workbooks/:id/move` | `{ folder }` | `{ folder }`. Moves the workbook. A missing folder on the path is created. 409 when it is already there. |
 | `POST /api/folders` | `{ path }` | 201 and `{ path }`. Creates the folder and its missing parents. 409 when it exists. |
 | `POST /api/folders/move` | `{ from, to }` | `{ path }`. Renames or moves a folder. `to` is the whole new path, and its missing parents are created. 409 when `to` exists. 400 when `to` is `from` or inside it, or when the move would nest folders more than 8 levels deep. |

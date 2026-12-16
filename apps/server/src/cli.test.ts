@@ -289,6 +289,32 @@ describe("HTTP and MCP", () => {
 		await client.close();
 	});
 
+	it("creates a workbook over HTTP with the sheets it is given, as create_workbook does", async () => {
+		const server = await start();
+		const shape = async (body: unknown) => {
+			const response = await api(server, "/api/workbooks", body);
+			expect(response.status).toBe(201);
+			// A cast is allowed in a test: the route returns a Workbook.
+			const { rev, sheets } = (await response.json()) as Workbook;
+			return { rev, sheets: sheets.map((s) => [s.name, ...s.columns.map((c) => c.name)]) };
+		};
+		const sheets = [{ name: "시트 1", columns: [{ name: "이름", type: "text" }] }];
+		expect(await shape({ title: "한국어", sheets })).toEqual({
+			rev: 1,
+			sheets: [["시트 1", "이름"]],
+		});
+		expect(await shape({ title: "Default" })).toEqual({ rev: 1, sheets: [["Sheet 1", "Name"]] });
+		expect(await shape({ title: "Empty", sheets: [] })).toEqual({
+			rev: 1,
+			sheets: [["Sheet 1", "Name"]],
+		});
+		const wrong = await api(server, "/api/workbooks", {
+			title: "Wrong",
+			sheets: [{ name: "A", columns: [{ name: "B", type: "money" }] }],
+		});
+		expect(wrong.status).toBe(400);
+	});
+
 	it("answers 403 to a request with a foreign Origin", async () => {
 		const server = await start();
 		for (const path of ["/api/workbooks", "/mcp", "/"]) {
