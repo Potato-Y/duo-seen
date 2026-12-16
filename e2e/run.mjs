@@ -828,7 +828,16 @@ try {
 			(await has("nav button[aria-expanded]", "새 폴더 2")),
 		`${firstDefault} ${secondDefault} ${defaults.join(",")}`,
 	);
+	// The rows below a deleted folder move up once the delete lands. A click aimed before that
+	// opens the menu of the row that took the place, so the next delete waits for the first.
 	await folderMenu("새 폴더", /폴더 삭제/);
+	await page.waitForFunction(
+		() =>
+			![...document.querySelectorAll("nav button[aria-expanded]")].some(
+				(button) => button.textContent.trim() === "새 폴더",
+			),
+		{ timeout: 6000, polling: 100 },
+	);
 	await folderMenu("새 폴더 2", /폴더 삭제/);
 
 	const sentBefore = creates.length;
