@@ -14,6 +14,7 @@ export type Route =
 	| { readonly page: "list" }
 	| { readonly page: "workbook"; readonly id: WorkbookId; readonly row: RowRoute | null }
 	| { readonly page: "settings" }
+	| { readonly page: "trash" }
 	| { readonly page: "missing" };
 
 const WORKBOOK_PATH = /^\/w\/([^/]+)(?:\/r\/([^/]+)\/([^/]+))?\/?$/;
@@ -21,6 +22,7 @@ const WORKBOOK_PATH = /^\/w\/([^/]+)(?:\/r\/([^/]+)\/([^/]+))?\/?$/;
 export function matchRoute(pathname: string): Route {
 	if (pathname === "/") return { page: "list" };
 	if (pathname === "/settings" || pathname === "/settings/") return { page: "settings" };
+	if (pathname === "/trash" || pathname === "/trash/") return { page: "trash" };
 	const match = WORKBOOK_PATH.exec(pathname);
 	if (match?.[1] === undefined) return { page: "missing" };
 	let decoded: string;

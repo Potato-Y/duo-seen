@@ -62,8 +62,7 @@ const en = {
 	newWorkbook: "New workbook",
 	noWorkbooks: "No workbooks yet. Create one to start.",
 	deleteWorkbookTitle: (title: string) => `Delete the workbook "${title}"?`,
-	deleteWorkbookBody:
-		"It disappears from this list. Its folder moves to the trash folder of the data directory.",
+	deleteWorkbookBody: "It moves to the trash. You can restore it from there.",
 	workbookMissing: "This workbook could not be opened.",
 	backToList: "Back to workbooks",
 
@@ -90,7 +89,7 @@ const en = {
 	deleteFolder: "Delete folder",
 	deleteFolderTitle: (name: string) => `Delete the folder "${name}"?`,
 	deleteFolderBody: (count: number) =>
-		`${count === 1 ? "The workbook in it goes" : `The ${count} workbooks in it go`} to the trash, and the folder is removed.`,
+		`${count === 1 ? "The workbook in it goes" : `The ${count} workbooks in it go`} to the trash, and the folder is removed. You can restore ${count === 1 ? "it" : "them"} from the trash.`,
 	folderOptions: (name: string) => `Options for the folder "${name}"`,
 	workbookOptions: (title: string) => `Options for the workbook "${title}"`,
 	emptyFolder: "Empty",
@@ -100,6 +99,21 @@ const en = {
 	rootFolder: "Top level",
 	currentFolder: "current",
 	toggleLibrary: "Show or hide the workbook list",
+
+	trash: "Trash",
+	trashBody: "Deleted workbooks stay here until you delete them forever.",
+	trashEmpty: "The trash is empty.",
+	wasIn: (folder: string) => `Was in ${folder}`,
+	deletedBy: (who: string) => `Deleted by ${who}`,
+	unknownActor: "unknown",
+	restoreFromTrashTitle: (title: string) => `Restore "${title}"`,
+	restoreFromTrashBody: "Choose the folder to put it back in.",
+	restoreToOriginal: (folder: string) => `Original folder: ${folder}`,
+	restoreElsewhere: "Or choose another folder",
+	deleteForever: "Delete forever",
+	deleteForeverTitle: (title: string) => `Delete "${title}" forever?`,
+	deleteForeverBody:
+		"The workbook and its whole history are removed from the disk. This cannot be undone.",
 
 	titleLabel: "Workbook title",
 	connection: { connecting: "Connecting", live: "Live", offline: "Offline, retrying" },
@@ -279,7 +293,7 @@ const ko: Messages = {
 	newWorkbook: "새 워크북",
 	noWorkbooks: "아직 워크북이 없습니다. 새로 만들어 시작하세요.",
 	deleteWorkbookTitle: (title) => `"${title}" 워크북을 삭제할까요?`,
-	deleteWorkbookBody: "목록에서 사라지고, 폴더는 데이터 디렉터리의 trash 폴더로 이동합니다.",
+	deleteWorkbookBody: "워크북은 휴지통으로 이동합니다. 휴지통에서 다시 복원할 수 있습니다.",
 	workbookMissing: "이 워크북을 열 수 없습니다.",
 	backToList: "워크북 목록으로",
 
@@ -306,7 +320,7 @@ const ko: Messages = {
 	deleteFolder: "폴더 삭제",
 	deleteFolderTitle: (name) => `"${name}" 폴더를 삭제할까요?`,
 	deleteFolderBody: (count) =>
-		`이 폴더에 있는 워크북 ${count}개는 휴지통으로 이동하고, 폴더는 삭제됩니다.`,
+		`이 폴더에 있는 워크북 ${count}개는 휴지통으로 이동하고, 폴더는 삭제됩니다. 휴지통에서 워크북을 복원할 수 있습니다.`,
 	folderOptions: (name) => `"${name}" 폴더 옵션`,
 	workbookOptions: (title) => `"${title}" 워크북 옵션`,
 	emptyFolder: "비어 있음",
@@ -316,6 +330,21 @@ const ko: Messages = {
 	rootFolder: "최상위",
 	currentFolder: "현재 위치",
 	toggleLibrary: "워크북 목록 보이기 또는 숨기기",
+
+	trash: "휴지통",
+	trashBody: "삭제한 워크북은 영구 삭제하기 전까지 이곳에 보관됩니다.",
+	trashEmpty: "휴지통이 비어 있습니다.",
+	wasIn: (folder) => `원래 위치: ${folder}`,
+	deletedBy: (who) => `삭제한 주체: ${who}`,
+	unknownActor: "알 수 없음",
+	restoreFromTrashTitle: (title) => `"${title}" 복원`,
+	restoreFromTrashBody: "워크북을 되돌릴 폴더를 선택하세요.",
+	restoreToOriginal: (folder) => `원래 폴더: ${folder}`,
+	restoreElsewhere: "또는 다른 폴더를 선택하세요",
+	deleteForever: "영구 삭제",
+	deleteForeverTitle: (title) => `"${title}" 워크북을 영구 삭제할까요?`,
+	deleteForeverBody:
+		"워크북과 모든 변경 기록이 디스크에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
 
 	titleLabel: "워크북 제목",
 	connection: { connecting: "연결 중", live: "실시간", offline: "연결 끊김, 다시 시도 중" },

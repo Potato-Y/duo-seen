@@ -920,7 +920,7 @@ try {
 	await search.type("폴더 안");
 	await sleep(300);
 	const found = await page.evaluate(() => ({
-		workbooks: [...document.querySelectorAll("main section a")].map((a) => a.textContent.trim()),
+		workbooks: [...document.querySelectorAll("main section li a")].map((a) => a.textContent.trim()),
 		folders: [...document.querySelectorAll("main button[aria-expanded=true]")].map((b) =>
 			b.textContent.trim(),
 		),
@@ -1731,6 +1731,176 @@ try {
 		(rows) => rows.filter((row) => /opacity-50|row-drop/.test(row.className)).length,
 	);
 	check("after the move no row shows a moving mark", marks === 0, String(marks));
+
+	// The trash: an agent deletes over MCP with a reason, and the person restores, deletes forever,
+	// and deletes a folder. The agent also restores a revision and exports.
+	const makeWorkbook = async (title, folder) =>
+		/workbook (\S+)/.exec(
+			await call("create_workbook", {
+				title,
+				folder,
+				sheets: [{ name: "목록", columns: [{ name: "이름", type: "text" }] }],
+				reason: "휴지통 확인용 workbook 생성",
+			}),
+		)?.[1];
+	const keptId = await makeWorkbook("원래 폴더로 복원", "보관함");
+	await call("write_rows", {
+		workbook: keptId,
+		sheet: "목록",
+		reason: "남길 행 추가",
+		rows: [{ cells: { 이름: "남길 행" } }],
+	});
+	const movedId = await makeWorkbook("다른 폴더로 복원");
+	const goneId = await makeWorkbook("영구 삭제할 워크북");
+	await makeWorkbook("폴더째 삭제", "지울 폴더/안쪽");
+	const trashEntry = (title, label) =>
+		page.evaluateHandle(
+			(t, l) =>
+				[
+					...([...document.querySelectorAll("main li")]
+						.find((li) => li.textContent.includes(t))
+						?.querySelectorAll("button") ?? []),
+				].find((button) => button.textContent.trim() === l),
+			title,
+			label,
+		);
+	const inTrash = () => fetch(`${base}/api/trash`).then((r) => r.json());
+
+	check("the sidebar links to the trash", (await page.$('nav a[href="/trash"]')) !== null);
+	await page.click('nav a[href="/trash"]');
+	check("the trash page opens, empty", await has("main", "휴지통이 비어 있습니다"));
+	await call("edit_library", {
+		actions: [{ action: "delete_workbook", workbook: keptId }],
+		reason: "중복된 조사라서 휴지통으로 이동",
+	});
+	check(
+		"an agent's delete shows in the trash without a reload, with its reason, folder, and agent",
+		(await has("main li", "원래 폴더로 복원")) &&
+			(await has("main li", "중복된 조사라서 휴지통으로 이동")) &&
+			(await has("main li", "원래 위치: 보관함")) &&
+			(await has("main li", "에이전트 claude-code")),
+	);
+	await (await trashEntry("원래 폴더로 복원", "복원")).asElement().click();
+	await page.waitForSelector("[role=dialog]");
+	const firstChoice = await page.$eval("[role=dialog] button", (button) => ({
+		text: button.textContent.trim(),
+		focused: document.activeElement === button,
+	}));
+	check(
+		"the restore dialog offers the original folder by name first, with the focus",
+		firstChoice.text === "원래 폴더: 보관함" && firstChoice.focused,
+		JSON.stringify(firstChoice),
+	);
+	await clickText("[role=dialog] button", "원래 폴더: 보관함");
+	const keptRows = await call("read_rows", { workbook: keptId, sheet: "목록" });
+	check(
+		"a workbook restored to its folder leaves the trash and is back there with its rows",
+		(await gone("main li", "원래 폴더로 복원")) &&
+			(await libraryNow()).workbooks.find((w) => w.id === keptId)?.folder === "보관함" &&
+			keptRows.includes("남길 행"),
+		keptRows,
+	);
+
+	await call("edit_library", {
+		actions: [{ action: "delete_workbook", workbook: movedId }],
+		reason: "다른 폴더에 복원하기 위해 삭제",
+	});
+	await has("main li", "다른 폴더로 복원");
+	await (await trashEntry("다른 폴더로 복원", "복원")).asElement().click();
+	await page.waitForSelector("[role=dialog]");
+	await clickText("[role=dialog] li button", "연구");
+	check(
+		"a workbook restored to a chosen folder lands in it",
+		(await gone("main li", "다른 폴더로 복원")) &&
+			(await libraryNow()).workbooks.find((w) => w.id === movedId)?.folder === "연구",
+	);
+
+	// The person deletes from the tree of the home page, and the confirmation says where it goes.
+	await page.click('main a[href="/"]');
+	await page.waitForSelector('main a[href="/trash"]');
+	await page.click('main button[aria-label="\\"영구 삭제할 워크북\\" 워크북 옵션"]');
+	await clickMenuItem(/^삭제$/);
+	check(
+		"the workbook delete confirmation says that it goes to the trash and can be restored",
+		await has("[role=alertdialog]", "휴지통으로 이동합니다. 휴지통에서 다시 복원할 수 있습니다"),
+	);
+	await clickText("[role=alertdialog] button", "삭제");
+	await gone("main a", "영구 삭제할 워크북");
+	await page.click('main button[aria-label="\\"지울 폴더\\" 폴더 옵션"]');
+	await clickMenuItem(/폴더 삭제/);
+	check(
+		"the folder delete confirmation counts the workbooks that go to the trash",
+		await has("[role=alertdialog]", "워크북 1개는 휴지통으로 이동"),
+	);
+	await clickText("[role=alertdialog] button", "삭제");
+	check(
+		"a deleted folder leaves the tree, and its workbook is in the trash with the folder it was in",
+		(await gone("main button[aria-expanded]", "지울 폴더")) &&
+			(await inTrash()).some((e) => e.title === "폴더째 삭제" && e.folder === "지울 폴더/안쪽"),
+	);
+
+	await page.click('main a[href="/trash"]');
+	await has("main li", "영구 삭제할 워크북");
+	const agentPurge = await mcp.callTool({
+		name: "edit_library",
+		arguments: {
+			actions: [{ action: "purge_workbook", workbook: goneId }],
+			reason: "영구 삭제 시도",
+		},
+	});
+	check(
+		"an agent cannot delete for good over MCP",
+		agentPurge.isError === true && (await inTrash()).some((e) => e.id === goneId),
+	);
+	await (await trashEntry("영구 삭제할 워크북", "영구 삭제")).asElement().click();
+	check(
+		"delete forever asks first and says that it cannot be undone",
+		await has("[role=alertdialog]", "되돌릴 수 없습니다"),
+	);
+	await clickText("[role=alertdialog] button", "영구 삭제");
+	check(
+		"delete forever removes the entry from the page and the directory from the disk",
+		(await gone("main li", "영구 삭제할 워크북")) &&
+			!readdirSync(join(dataDir, "trash")).some((name) => name.startsWith(goneId)),
+	);
+	check(
+		"the trash still lists the workbook of the deleted folder",
+		await has("main li", "원래 위치: 지울 폴더/안쪽"),
+	);
+
+	await call("write_rows", {
+		workbook: keptId,
+		sheet: "목록",
+		reason: "잘못 추가한 행",
+		rows: [{ cells: { 이름: "지울 행" } }],
+	});
+	const restoredRev = await call("restore_version", {
+		workbook: keptId,
+		rev: 2,
+		reason: "잘못 추가한 행을 되돌림",
+	});
+	await page.goto(`${base}/w/${encodeURIComponent(keptId)}`);
+	check(
+		"a restore_version over MCP is the newest timeline entry, marked as a restore, with its reason",
+		restoredRev === "rev 4" &&
+			(await has("aside ol > li:first-child", "잘못 추가한 행을 되돌림")) &&
+			(await has("aside ol > li:first-child", "복원")) &&
+			(await gone(".rdg-row", "지울 행")),
+		restoredRev,
+	);
+
+	const xlsxUrl = await call("export_workbook", { workbook: keptId, format: "xlsx" });
+	const xlsxFile = await fetch(xlsxUrl);
+	const csvUrl = await call("export_workbook", { workbook: keptId, format: "csv", sheet: "목록" });
+	const csvText = await fetch(csvUrl).then((r) => r.text());
+	check(
+		"export_workbook returns URLs of this server that download the XLSX and the CSV",
+		xlsxUrl.startsWith(`${base}/api/`) &&
+			xlsxFile.status === 200 &&
+			(xlsxFile.headers.get("content-type") ?? "").includes("spreadsheetml") &&
+			csvText.includes("남길 행"),
+		`${xlsxUrl} ${xlsxFile.status}`,
+	);
 
 	await page.setViewport({ width: 1000, height: 800 });
 	await sleep(400);

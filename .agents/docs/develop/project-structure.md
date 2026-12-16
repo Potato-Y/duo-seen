@@ -54,7 +54,7 @@ Folders follow the layers of a request.
 | `mcp/` | The MCP handler, one file per group of tools, text formatting for results. | `service/`, core |
 | `service/` | `WorkbookService`: the functions that routes and tools call. Role checks. | `store/`, `export/`, core |
 | `store/` | `WorkbookStore`: state in memory, the write queue, subscribers. | `storage/`, core |
-| `storage/` | File system code: the log, the snapshot, the lock, the workbook list. | core |
+| `storage/` | File system code: the log, the snapshot, the lock, the workbook list, the trash. | core |
 | `export/` | XLSX export, HTML export (`html.ts`), and the zip writer (`zip.ts`). CSV export is `sheetToCsv` from core. | core |
 
 A folder imports only from the folders named in its row. `mcp/` is the only folder that imports the MCP SDK. `storage/` is the only folder that imports `node:fs`.
@@ -66,7 +66,7 @@ Folders follow features.
 | Folder | Contents |
 | --- | --- |
 | `app/` | The entry point, the router, the page shells. `workbook-shell.tsx` holds the left sidebar and stays mounted while the workbook changes. |
-| `features/library/` | The tree of folders and workbooks: the home page with its search, and the left sidebar of the workbook page. Create, move, rename, and delete. `build-tree.ts` holds the pure parts: the tree, the search, the free name of a new folder, and the targets of a move. |
+| `features/library/` | The tree of folders and workbooks: the home page with its search, and the left sidebar of the workbook page. Create, move, rename, and delete. The trash page at `/trash` with its restore dialog. `folder-picker.tsx` is the list of folders of the move dialog and the restore dialog. `build-tree.ts` holds the pure parts: the tree, the search, the free name of a new folder, and the targets of a move. |
 | `features/workbook/` | The workbook page: header, info area, sheet tabs, the store that applies changes. `sheet-name.ts` holds the name of a new sheet, `Sheet N` in every language. |
 | `features/grid/` | The table, one renderer and one editor per column type, the column menu. `selection.ts` holds the selection and the inputs of a paste, a row move, and a row delete. `clipboard.ts` reads and writes the tab separated text of the clipboard. |
 | `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |

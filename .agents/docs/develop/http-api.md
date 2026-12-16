@@ -86,5 +86,5 @@ Each event has the name `change`, the `rev` as its id, and the `Change` as JSON 
 
 - The stream first sends every change after `since`, then each new change. Without `since` it starts at the current revision.
 - The server sends a comment line every 25 seconds to keep the connection open.
-- Both streams, `/api/workbooks/:id/events` and `/api/events`, also send an event named `library` with the data `{}` when the tree or the trash changes: a workbook is created, deleted, moved, restored from the trash, deleted for good, or gets a new title, or a folder is created, moved, or deleted. A client then loads `GET /api/workbooks` again. A page holds one stream, so a workbook page gets its `library` events on the workbook's stream.
+- Both streams, `/api/workbooks/:id/events` and `/api/events`, also send an event named `library` with the data `{}` when the tree or the trash changes: a workbook is created, deleted, moved, restored from the trash, deleted for good, or gets a new title, or a folder is created, moved, or deleted. A client then loads `GET /api/workbooks` again, and the trash page loads `GET /api/trash`. A page holds one stream, so a workbook page gets its `library` events on the workbook's stream.
 - A client applies a change only when its `rev` is the client's `rev` plus one. It ignores a lower `rev`. On a higher `rev` it loads the workbook again.

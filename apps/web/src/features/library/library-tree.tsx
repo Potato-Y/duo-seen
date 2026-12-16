@@ -556,6 +556,14 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 					{renderNodes(shown, 0)}
 				</ul>
 			)}
+			<Link
+				href="/trash"
+				// Chrome ends a drag over a link without a drop, so during a drag the tree under it takes the drop.
+				className={`mt-auto flex items-center gap-1.5 rounded-md px-1 py-1 text-sm text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 ${dragging === null ? "" : "pointer-events-none"} ${FOCUS}`}
+			>
+				<Trash2 size={14} className="shrink-0" aria-hidden />
+				{m.trash}
+			</Link>
 
 			<MoveDialog
 				open={moving !== null}
