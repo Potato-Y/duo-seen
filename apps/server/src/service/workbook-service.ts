@@ -31,7 +31,12 @@ import * as z from "zod";
 import { type HtmlLang, workbookToHtml, workbookToHtmlFiles } from "../export/html.ts";
 import { workbookToXlsx } from "../export/xlsx.ts";
 import { zip } from "../export/zip.ts";
-import type { ChangeListener, LibraryListener, WorkbookStore } from "../store/workbook-store.ts";
+import type {
+	ChangeListener,
+	LibraryListener,
+	TrashEntry,
+	WorkbookStore,
+} from "../store/workbook-store.ts";
 
 // The functions that HTTP routes and MCP tools both call. Every rule about who may write what
 // lives here, so both paths obey it (ADR 0005, ADR 0011).
@@ -193,29 +198,44 @@ export function createWorkbookService(store: WorkbookStore) {
 			}));
 		},
 
-		async deleteWorkbook(caller: Caller, id: WorkbookId): Promise<void> {
+		/** Moves a workbook to the trash, with a record of who deleted it and why (ADR 0017). */
+		async deleteWorkbook(caller: Caller, id: WorkbookId, reason?: string | null): Promise<void> {
 			assertCan(caller, "manage");
-			await store.delete(id);
+			await store.delete(id, { actor: caller.actor, reason: reasonOf(caller, reason) });
 		},
 
 		/** Moves a workbook into `folder`, which is created when it is missing. */
-		async moveWorkbook(caller: Caller, id: WorkbookId, folder: string): Promise<FolderPath> {
+		async moveWorkbook(
+			caller: Caller,
+			id: WorkbookId,
+			folder: string,
+			reason?: string | null,
+		): Promise<FolderPath> {
 			assertCan(caller, "manage");
+			// An agent gives a reason for every change to the library, although a move stores none (ADR 0017).
+			reasonOf(caller, reason);
 			const to = folderOf(folder);
 			await store.moveWorkbook(id, to);
 			return to;
 		},
 
-		async createFolder(caller: Caller, path: string): Promise<FolderPath> {
+		async createFolder(caller: Caller, path: string, reason?: string | null): Promise<FolderPath> {
 			assertCan(caller, "manage");
+			reasonOf(caller, reason);
 			const folder = namedFolderOf(path);
 			await store.createFolder(folder);
 			return folder;
 		},
 
 		/** Renames or moves a folder with everything in it. `to` is the whole new path. */
-		async moveFolder(caller: Caller, from: string, to: string): Promise<FolderPath> {
+		async moveFolder(
+			caller: Caller,
+			from: string,
+			to: string,
+			reason?: string | null,
+		): Promise<FolderPath> {
 			assertCan(caller, "manage");
+			reasonOf(caller, reason);
 			const source = namedFolderOf(from);
 			const target = namedFolderOf(to);
 			// A rename that changes only the case stays at its place in the tree.
@@ -227,10 +247,45 @@ export function createWorkbookService(store: WorkbookStore) {
 			return target;
 		},
 
-		/** Deletes an empty folder. */
-		async deleteFolder(caller: Caller, path: string): Promise<void> {
+		/**
+		 * Deletes a folder. Every workbook in it, at any depth, goes to the trash with its own record.
+		 * Returns how many did.
+		 */
+		async deleteFolder(caller: Caller, path: string, reason?: string | null): Promise<number> {
 			assertCan(caller, "manage");
-			await store.deleteFolder(namedFolderOf(path));
+			const by = { actor: caller.actor, reason: reasonOf(caller, reason) };
+			return store.deleteFolder(namedFolderOf(path), by);
+		},
+
+		/** The workbooks in the trash, newest first. With `folder`, those that were in it or inside it. */
+		async listTrash(caller: Caller, folder?: string): Promise<TrashEntry[]> {
+			assertCan(caller, "read");
+			const within = folder === undefined ? undefined : folderOf(folder);
+			const entries = await store.listTrash();
+			return within === undefined
+				? entries
+				: entries.filter((entry) => isInFolder(entry.folder, within));
+		},
+
+		/**
+		 * Moves a workbook out of the trash into `folder`, or into the folder it was in. A missing
+		 * folder is created. Returns the folder.
+		 */
+		async restoreFromTrash(
+			caller: Caller,
+			id: WorkbookId,
+			folder?: string,
+			reason?: string | null,
+		): Promise<FolderPath> {
+			assertCan(caller, "manage");
+			reasonOf(caller, reason);
+			return store.restoreFromTrash(id, folder === undefined ? undefined : folderOf(folder));
+		},
+
+		/** Deletes a workbook in the trash for good. Only the person may (ADR 0017). */
+		async purgeWorkbook(caller: Caller, id: WorkbookId): Promise<void> {
+			assertCan(caller, "purge");
+			await store.purge(id);
 		},
 
 		/** Writes the inputs as one change. Returns `null` when they change nothing. */

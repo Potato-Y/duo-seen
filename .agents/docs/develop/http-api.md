@@ -28,10 +28,13 @@ This is the reference for the routes that the web client uses. The server serves
 | `POST /api/workbooks/:id/move` | `{ folder }` | `{ folder }`. Moves the workbook. A missing folder on the path is created. 409 when it is already there. |
 | `POST /api/folders` | `{ path }` | 201 and `{ path }`. Creates the folder and its missing parents. 409 when it exists. |
 | `POST /api/folders/move` | `{ from, to }` | `{ path }`. Renames or moves a folder. `to` is the whole new path, and its missing parents are created. 409 when `to` exists. 400 when `to` is `from` or inside it, or when the move would nest folders more than 8 levels deep. |
-| `POST /api/folders/delete` | `{ path }` | 204. 409 when the folder is not empty. A file that the operating system adds on its own, such as `.DS_Store`, does not count. |
+| `POST /api/folders/delete` | `{ path }` | 204. Every workbook in the folder, at any depth, goes to the trash, and the folder and the folders inside it are removed. 409 when it holds anything else, such as a file of a person, and then nothing moves. A file that the operating system adds on its own, such as `.DS_Store`, does not count. |
+| `GET /api/trash` | | `TrashEntry[]`, newest first: `id`, `title`, `folder` (the folder it was in), `deletedAt`, `actor` (`null` for an entry from an older version), `reason`. |
+| `POST /api/trash/:id/restore` | `{ folder? }` | `{ folder }`. Moves the workbook out of the trash into `folder`, or into the folder it was in. A missing folder on the path is created. 409 when that folder has an item by its id, or the workbook is in the tree already. |
+| `DELETE /api/trash/:id` | | 204. Deletes the workbook in the trash for good. Only the role `owner` may (ADR 0017). |
 | `GET /api/events` | | A Server-Sent Events stream of `library` events. |
 | `GET /api/workbooks/:id` | | The full `Workbook`, bodies included. |
-| `DELETE /api/workbooks/:id` | | 204. The folder moves to `trash/`. |
+| `DELETE /api/workbooks/:id` | | 204. The workbook moves to the trash with a record. 409 when the trash holds its id already. |
 | `POST /api/workbooks/:id/changes` | `{ inputs: OpInput[], reason?: string }` | `{ change }`: the `Change` that was written, or `null` when the inputs changed nothing. |
 | `GET /api/workbooks/:id/changes?before=<rev>&limit=<n>` | | `Change[]`, newest first, with `rev` below `before`. `limit` defaults to 50 and is at most 200. |
 | `POST /api/workbooks/:id/restore` | `{ rev }` | `{ change }`: the `Change` that restored revision `rev`. 409 when nothing differs. |
@@ -83,5 +86,5 @@ Each event has the name `change`, the `rev` as its id, and the `Change` as JSON 
 
 - The stream first sends every change after `since`, then each new change. Without `since` it starts at the current revision.
 - The server sends a comment line every 25 seconds to keep the connection open.
-- Both streams, `/api/workbooks/:id/events` and `/api/events`, also send an event named `library` with the data `{}` when the tree changes: a workbook is created, deleted, moved, or gets a new title, or a folder is created, moved, or deleted. A client then loads `GET /api/workbooks` again. A page holds one stream, so a workbook page gets its `library` events on the workbook's stream.
+- Both streams, `/api/workbooks/:id/events` and `/api/events`, also send an event named `library` with the data `{}` when the tree or the trash changes: a workbook is created, deleted, moved, restored from the trash, deleted for good, or gets a new title, or a folder is created, moved, or deleted. A client then loads `GET /api/workbooks` again. A page holds one stream, so a workbook page gets its `library` events on the workbook's stream.
 - A client applies a change only when its `rev` is the client's `rev` plus one. It ignores a lower `rev`. On a higher `rev` it loads the workbook again.

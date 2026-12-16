@@ -98,6 +98,19 @@ async function addRow(server: Server, id: string, name: string): Promise<void> {
 	expect(response.status).toBe(200);
 }
 
+type TrashEntry = {
+	id: string;
+	title: string;
+	folder: string;
+	deletedAt: string;
+	actor: { kind: string; name: string } | null;
+	reason: string | null;
+};
+
+async function trashOf(server: Server): Promise<TrashEntry[]> {
+	return (await api(server, "/api/trash")).json() as Promise<TrashEntry[]>;
+}
+
 async function connectMcp(server: Server): Promise<Client> {
 	const client = new Client({ name: "vitest", version: "1.0.0" });
 	await client.connect(
@@ -974,10 +987,11 @@ describe("folders", () => {
 		expect((await api(server, "/api/folders/move", taken)).status).toBe(409);
 
 		expect((await api(server, "/api/folders/delete", { path: "study/notes" })).status).toBe(204);
-		const full = await api(server, "/api/folders/delete", { path: "study" });
-		expect(full.status).toBe(409);
-		expect(await readdir(disk())).toEqual(["study"]);
 		expect(await readdir(disk("study"))).toEqual(["batteries"]);
+		// A folder goes with the folders inside it.
+		expect((await api(server, "/api/folders/delete", { path: "study" })).status).toBe(204);
+		expect(await readdir(disk())).toEqual([]);
+		expect((await api(server, "/api/folders/delete", { path: "study" })).status).toBe(404);
 	});
 
 	it("move a workbook with its id and content, and its next write lands in the moved log", async () => {
@@ -1040,13 +1054,44 @@ describe("folders", () => {
 		expect(await readdir(disk("b"))).toEqual([]);
 	});
 
-	it("refuse to delete a folder that holds a workbook, and delete nothing", async () => {
+	it("move every workbook of a deleted folder to the trash, and restore them to the same folders", async () => {
+		const server = await start();
+		const outer = await createIn(server, "keep", "Outer");
+		const inner = await createIn(server, "keep/deep/er", "Inner");
+		const other = await createIn(server, "other", "Other");
+		await addRow(server, inner, "kept row");
+		const before = await getWorkbook(server, inner);
+
+		const response = await api(server, "/api/folders/delete", { path: "keep" });
+		expect(response.status).toBe(204);
+		expect(existsSync(disk("keep"))).toBe(false);
+		expect((await library(server)).workbooks).toMatchObject([{ id: other }]);
+		const trash = await trashOf(server);
+		expect(trash.map((entry) => [entry.id, entry.title, entry.folder]).sort()).toEqual(
+			[
+				[outer, "Outer", "keep"],
+				[inner, "Inner", "keep/deep/er"],
+			].sort(),
+		);
+
+		for (const id of [outer, inner]) {
+			expect((await api(server, `/api/trash/${id}/restore`, {})).status).toBe(200);
+		}
+		expect(existsSync(disk("keep", outer, "changes.jsonl"))).toBe(true);
+		expect(existsSync(disk("keep", "deep", "er", inner, "changes.jsonl"))).toBe(true);
+		expect(await getWorkbook(server, inner)).toEqual(before);
+		expect(await trashOf(server)).toEqual([]);
+	});
+
+	it("refuse to delete a folder that holds a file of a person, and move nothing", async () => {
 		const server = await start();
 		const id = await createIn(server, "keep");
+		await mkdir(disk("keep", "notes"));
+		await writeFile(disk("keep", "notes", "todo.txt"), "x");
 		const response = await api(server, "/api/folders/delete", { path: "keep" });
 		expect(response.status).toBe(409);
 		expect(existsSync(disk("keep", id, "changes.jsonl"))).toBe(true);
-		expect((await getWorkbook(server, id)).rev).toBe(1);
+		expect(await trashOf(server)).toEqual([]);
 	});
 
 	it("delete a folder that holds only a file from the operating system", async () => {
@@ -1227,5 +1272,125 @@ describe("folders", () => {
 		});
 		expect(bad.isError).toBe(true);
 		await client.close();
+	});
+});
+
+describe("trash", () => {
+	const disk = (...names: string[]) => join(dataDir, "workbooks", ...names);
+	const trashDir = (...names: string[]) => join(dataDir, "trash", ...names);
+	const remove = (server: Server, path: string) =>
+		fetch(`${server.base}${path}`, { method: "DELETE" });
+
+	async function createIn(server: Server, folder: string, title: string): Promise<string> {
+		const response = await api(server, "/api/workbooks", { title, folder });
+		expect(response.status).toBe(201);
+		return ((await response.json()) as Workbook).id;
+	}
+
+	it("keeps a deleted workbook with its record, and restores it to its folder with its id and rows", async () => {
+		const server = await start();
+		const id = await createIn(server, "research/batteries", "Cells");
+		await addRow(server, id, "Samsung SDI");
+		const before = await getWorkbook(server, id);
+
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(204);
+		expect(existsSync(disk("research", "batteries", id))).toBe(false);
+		const names = await readdir(trashDir());
+		const name = names.find((entry) => !entry.endsWith(".json")) ?? "";
+		expect(name).toMatch(new RegExp(`^${id}-\\d{8}T\\d{9}Z$`));
+		expect(names.sort()).toEqual([name, `${name}.json`].sort());
+		expect(existsSync(trashDir(name, "changes.jsonl"))).toBe(true);
+		const record = JSON.parse(await readFile(trashDir(`${name}.json`), "utf8"));
+		expect(record).toEqual({
+			id,
+			title: "Cells",
+			folder: "research/batteries",
+			deletedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+			actor: { kind: "user", name: "owner" },
+			reason: null,
+		});
+		expect(await trashOf(server)).toEqual([record]);
+		expect((await api(server, `/api/workbooks/${id}`)).status).toBe(404);
+
+		// The folder that held it is gone too, and the restore makes it again.
+		expect((await api(server, "/api/folders/delete", { path: "research" })).status).toBe(204);
+		const restored = await api(server, `/api/trash/${id}/restore`, {});
+		expect(await restored.json()).toEqual({ folder: "research/batteries" });
+		expect(existsSync(disk("research", "batteries", id, "changes.jsonl"))).toBe(true);
+		expect(await getWorkbook(server, id)).toEqual(before);
+		expect(await readdir(trashDir())).toEqual([]);
+		expect(await trashOf(server)).toEqual([]);
+		await addRow(server, id, "after the restore");
+		expect((await getWorkbook(server, id)).rev).toBe(3);
+	});
+
+	it("restores into a chosen folder, created when missing, and refuses a place that is taken", async () => {
+		const server = await start();
+		const id = await createIn(server, "inbox", "Memo");
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(204);
+		const restored = await api(server, `/api/trash/${id}/restore`, { folder: "archive/2026" });
+		expect(await restored.json()).toEqual({ folder: "archive/2026" });
+		expect(existsSync(disk("archive", "2026", id, "changes.jsonl"))).toBe(true);
+		expect((await api(server, `/api/trash/${id}/restore`, {})).status).toBe(404);
+
+		// A folder by the name of the workbook id takes its place in the folder it was in.
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(204);
+		expect((await api(server, "/api/folders", { path: `archive/2026/${id}` })).status).toBe(201);
+		expect((await api(server, `/api/trash/${id}/restore`, {})).status).toBe(409);
+		expect(await trashOf(server)).toMatchObject([{ id }]);
+	});
+
+	it("lists an entry from before trash records, the newest of two with one id, and restores it to the top level", async () => {
+		const server = await start();
+		const id = await createIn(server, "old", "From an older version");
+		await addRow(server, id, "row");
+		await mkdir(trashDir(), { recursive: true });
+		await cp(disk("old", id), trashDir(`${id}-20261201T000000000Z`), { recursive: true });
+		await cp(disk("old", id), trashDir(`${id}-20261203T040506007Z`), { recursive: true });
+
+		expect(await trashOf(server)).toEqual([
+			{
+				id,
+				title: "From an older version",
+				folder: "",
+				deletedAt: "2026-12-03T04:05:06.007Z",
+				actor: null,
+				reason: null,
+			},
+		]);
+		// An id is in the trash at most once.
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(409);
+		expect(existsSync(disk("old", id, "changes.jsonl"))).toBe(true);
+
+		await rm(disk("old", id), { recursive: true });
+		expect(await (await api(server, `/api/trash/${id}/restore`, {})).json()).toEqual({
+			folder: "",
+		});
+		expect((await getWorkbook(server, id)).rev).toBe(2);
+		expect(await readdir(trashDir())).toEqual([`${id}-20261201T000000000Z`]);
+		expect(await trashOf(server)).toMatchObject([{ deletedAt: "2026-12-01T00:00:00.000Z" }]);
+	});
+
+	it("deletes a workbook in the trash for good, and tells the pages", async () => {
+		const server = await start();
+		const id = await createIn(server, "", "Gone");
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(204);
+		const events = await fetch(`${server.base}/api/events`);
+		expect((await remove(server, `/api/trash/${id}`)).status).toBe(204);
+		expect(await readdir(trashDir())).toEqual([]);
+		expect(await trashOf(server)).toEqual([]);
+		expect((await remove(server, `/api/trash/${id}`)).status).toBe(404);
+		expect((await api(server, `/api/trash/${id}/restore`, {})).status).toBe(404);
+
+		const reader = events.body?.getReader();
+		if (reader === undefined) throw new Error("The event stream has no body.");
+		let text = "";
+		while (!text.includes("event: library")) {
+			const chunk = await reader.read();
+			if (chunk.done) break;
+			text += new TextDecoder().decode(chunk.value);
+		}
+		await reader.cancel();
+		expect(text).toContain("event: library\ndata: {}\n\n");
 	});
 });

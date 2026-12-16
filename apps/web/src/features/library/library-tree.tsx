@@ -72,7 +72,9 @@ function draftFolder(draft: Draft): string {
 
 type Dialog =
 	| { readonly kind: "move"; readonly item: Movable }
-	| { readonly kind: "delete"; readonly workbook: WorkbookSummary };
+	| { readonly kind: "delete"; readonly workbook: WorkbookSummary }
+	/** `count` workbooks in the folder, at any depth, go to the trash with it. */
+	| { readonly kind: "delete-folder"; readonly path: string; readonly count: number };
 
 const OPEN_FOLDERS_KEY = "duo-seen:open-folders";
 /** Our own drag data types, so that a drag of a file or of text is not taken for a workbook or a folder. */
@@ -471,7 +473,15 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 										label: m.deleteFolder,
 										icon: <Trash2 size={14} />,
 										danger: true,
-										onSelect: () => void run(() => deleteFolder(node.path)),
+										onSelect: () => {
+											const count =
+												library?.workbooks.filter((workbook) =>
+													isInFolder(workbook.folder, node.path),
+												).length ?? 0;
+											// An empty folder loses nothing, so it goes without a question.
+											if (count === 0) void run(() => deleteFolder(node.path));
+											else setDialog({ kind: "delete-folder", path: node.path, count });
+										},
 									},
 								]}
 								trigger={
@@ -504,6 +514,7 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 
 	const moving = dialog?.kind === "move" ? dialog.item : null;
 	const deleting = dialog?.kind === "delete" ? dialog.workbook : null;
+	const deletingFolder = dialog?.kind === "delete-folder" ? dialog : null;
 	const close = (open: boolean) => !open && setDialog(null);
 	const topDraft = draftIn(ROOT_FOLDER, 0);
 
@@ -581,6 +592,25 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 					if (deleting === null) return;
 					void run(() => deleteWorkbook(deleting.id)).then((done) => {
 						if (done && deleting.id === currentId) navigate("/");
+					});
+				}}
+			/>
+			<ConfirmDialog
+				open={deletingFolder !== null}
+				onOpenChange={close}
+				title={m.deleteFolderTitle(folderName(deletingFolder?.path ?? ""))}
+				description={m.deleteFolderBody(deletingFolder?.count ?? 0)}
+				confirmLabel={m.delete}
+				danger
+				onConfirm={() => {
+					if (deletingFolder === null) return;
+					void run(() => deleteFolder(deletingFolder.path)).then((done) => {
+						if (
+							done &&
+							currentFolder !== undefined &&
+							isInFolder(currentFolder, deletingFolder.path)
+						)
+							navigate("/");
 					});
 				}}
 			/>

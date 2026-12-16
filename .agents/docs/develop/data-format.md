@@ -11,6 +11,7 @@ This is the reference for the files in a data directory. The format is a public 
 	workbooks/                  the tree of folders and workbooks (ADR 0013)
 		<folder>/.../<workbook-id>/   a workbook, at any depth
 	trash/<workbook-id>-<ts>/   a deleted workbook folder, moved here unchanged
+	trash/<workbook-id>-<ts>.json   its trash record
 ```
 
 The server refreshes the modification time of `server.lock` every 5 seconds. A second server on the same host refuses to start while the first process is alive. A server on another host or in another container refuses to start while the lock was refreshed in the last 15 seconds.
@@ -18,6 +19,26 @@ The server refreshes the modification time of `server.lock` every 5 seconds. A s
 A directory under `workbooks/` that holds a regular file `changes.jsonl` is a workbook. The server ignores symbolic links there. A directory that holds neither `changes.jsonl` nor `workbook.json` is a folder, and it can hold workbooks and folders. A folder path is its names joined by `/`, and the root is the empty path. `FolderPathSchema` in `packages/core` defines a valid name: at most 60 characters, none of `/ \ : * ? " < > |`, no control character, no period at the start or the end, and at most 8 levels deep.
 
 A workbook id is the name of its directory and is unique in the whole tree. Moving a workbook renames its directory and changes nothing inside it. It matches `^[\p{L}\p{N}][\p{L}\p{N}-]{0,63}$` in Unicode NFC. The server makes a new id from 10 random characters, `a` to `z` and `0` to `9`, with no part of the title (ADR 0015). An id made from the title by an older version stays valid. Copying a folder under a new name duplicates the workbook.
+
+## Trash
+
+A delete moves the workbook folder unchanged to `trash/<workbook-id>-<ts>/`, where `<ts>` is the time of the delete in ISO 8601 without `-`, `:`, and `.`, such as `20261216T093000123Z`. The server first writes the record `trash/<workbook-id>-<ts>.json`, then moves the folder (ADR 0017).
+
+```json
+{"id":"k3m9x2q7ab","title":"Cells","folder":"research/batteries","deletedAt":"2026-12-16T09:30:00.123Z","actor":{"kind":"agent","name":"claude-code"},"reason":"A duplicate of k8p2"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `folder` | The folder it was in. `""` is the root. |
+| `actor` | Who deleted it, in the form of a change's `actor`. |
+| `reason` | Why. A string for an agent, `null` when a person gave none. |
+
+- A workbook id is in the trash at most once. A delete of an id that the trash holds is refused. Of several directories with one id, the newest is the entry.
+- A directory without a record, from an older version, is still an entry: its title comes from its log, its folder is the root, and its actor and reason are unknown.
+- A record without its directory is what a crash left. The server ignores it.
+- Restore moves the folder back into the recorded folder or a chosen one, then deletes the record. Delete forever removes both.
+- A folder delete sends every workbook in the folder, at any depth, to the trash with a record each, then removes the folders. A file or a link there that is neither a workbook nor a folder refuses it before anything moves.
 
 ## Workbook folder
 

@@ -33,10 +33,11 @@ function agentName(request: Request | undefined, ctx: unknown): string {
 export function createMcpEndpoint(service: WorkbookService, version: string) {
 	return createMcpHandler(({ requestInfo }) => {
 		const server = new McpServer({ name: "duo-seen", version }, { instructions: INSTRUCTIONS });
-		// A request that reached this handler passed the guard, so it comes from the owner (ADR 0011).
+		// A request that reached this handler passed the guard. It is an agent, which may do what the
+		// owner does except delete for good (ADR 0011, ADR 0017).
 		const caller = (ctx: unknown): Caller => ({
 			actor: { kind: "agent", name: agentName(requestInfo, ctx) },
-			role: "owner",
+			role: "agent",
 		});
 		registerReadTools(server, service, caller);
 		registerWriteTools(server, service, caller);

@@ -88,6 +88,9 @@ const en = {
 		reserved: "This name is reserved by Windows. Choose another.",
 	},
 	deleteFolder: "Delete folder",
+	deleteFolderTitle: (name: string) => `Delete the folder "${name}"?`,
+	deleteFolderBody: (count: number) =>
+		`${count === 1 ? "The workbook in it goes" : `The ${count} workbooks in it go`} to the trash, and the folder is removed.`,
 	folderOptions: (name: string) => `Options for the folder "${name}"`,
 	workbookOptions: (title: string) => `Options for the workbook "${title}"`,
 	emptyFolder: "Empty",
@@ -301,6 +304,9 @@ const ko: Messages = {
 		reserved: "Windows에서 사용할 수 없는 이름입니다. 다른 이름을 쓰세요.",
 	},
 	deleteFolder: "폴더 삭제",
+	deleteFolderTitle: (name) => `"${name}" 폴더를 삭제할까요?`,
+	deleteFolderBody: (count) =>
+		`이 폴더에 있는 워크북 ${count}개는 휴지통으로 이동하고, 폴더는 삭제됩니다.`,
 	folderOptions: (name) => `"${name}" 폴더 옵션`,
 	workbookOptions: (title) => `"${title}" 워크북 옵션`,
 	emptyFolder: "비어 있음",

@@ -53,6 +53,7 @@ const CreateBody = z.object({ title: z.string(), folder: z.string().optional() }
 const MoveWorkbookBody = z.object({ folder: z.string() });
 const FolderBody = z.object({ path: z.string() });
 const MoveFolderBody = z.object({ from: z.string(), to: z.string() });
+const RestoreTrashBody = z.object({ folder: z.string().optional() });
 const ChangesBody = z.object({
 	inputs: z.array(z.unknown()),
 	reason: z.string().max(MAX_REASON_LENGTH).nullable().optional(),
@@ -194,6 +195,15 @@ export function createApp(options: AppOptions): Hono {
 	app.post("/api/folders/delete", async (c) => {
 		const { path } = await body(c, FolderBody);
 		await service.deleteFolder(OWNER, path);
+		return c.body(null, 204);
+	});
+	app.get("/api/trash", async (c) => c.json(await service.listTrash(OWNER)));
+	app.post("/api/trash/:id/restore", async (c) => {
+		const { folder } = await body(c, RestoreTrashBody);
+		return c.json({ folder: await service.restoreFromTrash(OWNER, workbookId(c), folder) });
+	});
+	app.delete("/api/trash/:id", async (c) => {
+		await service.purgeWorkbook(OWNER, workbookId(c));
 		return c.body(null, 204);
 	});
 	app.get("/api/events", (c) =>
