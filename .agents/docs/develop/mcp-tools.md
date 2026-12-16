@@ -11,7 +11,7 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 - With default arguments, a result stays under about 8,000 tokens. `read_body` is the exception: it returns one whole body, which `validateBody` limits to 60,000 characters of JSON. `read_rows` and `get_changes` stop at 6,000 estimated tokens and say how to continue. The estimate counts one token per non-ASCII character, because Korean text costs about that.
 - Mark each read tool with `readOnlyHint: true`. Mark `delete_rows` with `destructiveHint: true`.
 - Keep each tool description under 60 words. Say what the tool returns and when to use it.
-- The server has at most 12 tools.
+- The server has at most 14 tools (ADR 0017).
 
 ## Tools
 
@@ -28,6 +28,7 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 | `write_rows` | `workbook`, `sheet`, `rows`, `reason` | The new `rev` and the ids of added rows, in order, with consecutive ids as a range such as `r1-r120`. |
 | `delete_rows` | `workbook`, `sheet`, `row_ids`, `reason` | The new `rev`. |
 | `write_body` | `workbook`, `sheet`, `row_id`, `body`, `reason` | The new `rev`. |
+| `restore_version` | `workbook`, `rev`, `reason` | The new `rev`. One change that brings the workbook back to how it was right after `rev`. Its reason shows in the timeline. |
 
 ## `read_rows`
 

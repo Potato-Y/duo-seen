@@ -54,11 +54,9 @@ const MoveWorkbookBody = z.object({ folder: z.string() });
 const FolderBody = z.object({ path: z.string() });
 const MoveFolderBody = z.object({ from: z.string(), to: z.string() });
 const RestoreTrashBody = z.object({ folder: z.string().optional() });
-const ChangesBody = z.object({
-	inputs: z.array(z.unknown()),
-	reason: z.string().max(MAX_REASON_LENGTH).nullable().optional(),
-});
-const RestoreBody = z.object({ rev: z.int().positive() });
+const Reason = z.string().max(MAX_REASON_LENGTH).nullable().optional();
+const ChangesBody = z.object({ inputs: z.array(z.unknown()), reason: Reason });
+const RestoreBody = z.object({ rev: z.int().positive(), reason: Reason });
 const ChangesQuery = z.object({
 	before: z.coerce.number().int().positive().optional(),
 	limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -226,8 +224,8 @@ export function createApp(options: AppOptions): Hono {
 		return c.json(await service.getChanges(OWNER, workbookId(c), query));
 	});
 	app.post("/api/workbooks/:id/restore", async (c) => {
-		const { rev } = await body(c, RestoreBody);
-		return c.json({ change: await service.restore(OWNER, workbookId(c), rev) });
+		const { rev, reason } = await body(c, RestoreBody);
+		return c.json({ change: await service.restore(OWNER, workbookId(c), rev, reason) });
 	});
 	app.get("/api/workbooks/:id/events", async (c) => {
 		const { since } = parse(EventsQuery, c.req.query());

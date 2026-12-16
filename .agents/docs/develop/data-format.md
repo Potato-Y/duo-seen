@@ -92,7 +92,7 @@ Each line of `changes.jsonl` is one JSON object.
 | `reason` | Why. A string that is not empty for an agent. `null` when a person gave none. |
 | `ops` | The operations, applied in order. |
 | `names` | The display name, at the time of the change, of every id that `ops` mention. The name of a select option has the key `<column-id>/<option-id>`. |
-| `restore` | Present on a restore. The revision that was restored. |
+| `restore` | Present on a restore. The revision that was restored. Its `reason` is `null` or the reason given for the restore. |
 
 ## Operation kinds
 

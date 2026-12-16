@@ -329,9 +329,18 @@ export function createWorkbookService(store: WorkbookStore) {
 			return query.from === "newest" ? kept.reverse() : kept;
 		},
 
-		/** Writes one change that brings the workbook back to the content of revision `rev` (ADR 0006). */
-		async restore(caller: Caller, id: WorkbookId, rev: number): Promise<Change> {
+		/**
+		 * Writes one change that brings the workbook back to the content of revision `rev` (ADR 0006).
+		 * Its reason shows in the timeline (ADR 0017).
+		 */
+		async restore(
+			caller: Caller,
+			id: WorkbookId,
+			rev: number,
+			reason?: string | null,
+		): Promise<Change> {
 			assertCan(caller, "write");
+			const text = reasonOf(caller, reason);
 			const change = await store.write(id, ({ state, changes }) => {
 				if (rev < 1 || rev > state.rev) {
 					throw notFound(`Unknown revision ${rev}. The workbook is at revision ${state.rev}.`);
@@ -340,7 +349,7 @@ export function createWorkbookService(store: WorkbookStore) {
 				if (draft.ops.length === 0) {
 					throw new DomainError("conflict", `Revision ${rev} has the same content as now.`);
 				}
-				return { ...draft, actor: caller.actor, reason: null, restore: rev };
+				return { ...draft, actor: caller.actor, reason: text, restore: rev };
 			});
 			if (change === null) throw new Error("A restore with operations wrote no change.");
 			return change;

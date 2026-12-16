@@ -338,6 +338,20 @@ export function registerWriteTools(
 	);
 
 	server.registerTool(
+		"restore_version",
+		{
+			description:
+				"Bring a workbook back to how it was right after an earlier rev, as one new change. Find the rev with get_changes. The person sees your reason in the timeline. Returns the new rev.",
+			inputSchema: z.object({ workbook: z.string(), rev: z.int().min(1), reason: Reason }),
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const id = workbookIdOf(args.workbook);
+				return writeResult(await service.restore(caller(ctx), id, args.rev, args.reason));
+			}),
+	);
+
+	server.registerTool(
 		"write_body",
 		{
 			description:

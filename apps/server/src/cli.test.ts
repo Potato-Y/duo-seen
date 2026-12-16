@@ -420,6 +420,43 @@ describe("timeline rules", () => {
 		expect((await api(server, `/api/workbooks/${id}/restore`, { rev: 2 })).status).toBe(409);
 		expect((await api(server, `/api/workbooks/${id}/restore`, { rev: 99 })).status).toBe(404);
 	});
+
+	it("keeps the reason of a restore in its change, which replays after a restart", async () => {
+		const first = await start();
+		const id = await createWorkbook(first);
+		await addRow(first, id, "kept");
+		const client = await connectMcp(first);
+		const call = (args: Record<string, unknown>) =>
+			client.callTool({ name: "restore_version", arguments: { workbook: id, ...args } });
+		const silent = await call({ rev: 1, reason: " " });
+		expect(silent.isError).toBe(true);
+		expect(textOf(await call({ rev: 1, reason: "Undo the test row" }))).toBe("rev 3");
+		await client.close();
+		const person = await api(first, `/api/workbooks/${id}/restore`, { rev: 2 });
+		expect(await person.json()).toMatchObject({ change: { rev: 4, restore: 2, reason: null } });
+		const before = await getWorkbook(first, id);
+		await stop(first);
+
+		const second = await start();
+		expect(await getWorkbook(second, id)).toEqual(before);
+		const changes = (await (await api(second, `/api/workbooks/${id}/changes`)).json()) as {
+			rev: number;
+			reason: string | null;
+			restore?: number;
+		}[];
+		expect(changes.slice(0, 2)).toMatchObject([
+			{ rev: 4, restore: 2, reason: null },
+			{ rev: 3, restore: 1, reason: "Undo the test row", actor: { kind: "agent" } },
+		]);
+		const agent = await connectMcp(second);
+		const listed = textOf(
+			await agent.callTool({ name: "get_changes", arguments: { workbook: id, since_rev: 2 } }),
+		);
+		expect(listed.split("\n")[0]).toMatch(
+			/^rev 3 \| \S+ \| agent test-agent \| Undo the test row \| Restored revision 1$/,
+		);
+		await agent.close();
+	});
 });
 
 describe("responses", () => {

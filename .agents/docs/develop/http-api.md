@@ -37,7 +37,7 @@ This is the reference for the routes that the web client uses. The server serves
 | `DELETE /api/workbooks/:id` | | 204. The workbook moves to the trash with a record. 409 when the trash holds its id already. |
 | `POST /api/workbooks/:id/changes` | `{ inputs: OpInput[], reason?: string }` | `{ change }`: the `Change` that was written, or `null` when the inputs changed nothing. |
 | `GET /api/workbooks/:id/changes?before=<rev>&limit=<n>` | | `Change[]`, newest first, with `rev` below `before`. `limit` defaults to 50 and is at most 200. |
-| `POST /api/workbooks/:id/restore` | `{ rev }` | `{ change }`: the `Change` that restored revision `rev`. 409 when nothing differs. |
+| `POST /api/workbooks/:id/restore` | `{ rev, reason? }` | `{ change }`: the `Change` that restored revision `rev`, with `reason` in its `reason`. 409 when nothing differs. |
 | `GET /api/workbooks/:id/events?since=<rev>` | | A Server-Sent Events stream. |
 | `GET /api/workbooks/:id/export.xlsx` | | The workbook as XLSX, one worksheet per sheet. No bodies. |
 | `GET /api/workbooks/:id/export.html?lang=<en\|ko>` | | The workbook as one HTML file, with the row bodies. |
