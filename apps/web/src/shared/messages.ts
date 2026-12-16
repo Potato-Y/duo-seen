@@ -114,6 +114,17 @@ const en = {
 	deleteForeverTitle: (title: string) => `Delete "${title}" forever?`,
 	deleteForeverBody:
 		"The workbook and its whole history are removed from the disk. This cannot be undone.",
+	selectAllEntries: "Select all",
+	selectEntry: (title: string) => `Select "${title}"`,
+	selectedCount: (count: number) => `${count} selected`,
+	restoreManyTitle: (count: number) => `Restore ${count} workbooks`,
+	restoreManyBody: "Choose the folder to put them back in.",
+	restoreEachToOriginal: "Each to its original folder",
+	deleteForeverManyTitle: (count: number) => `Delete ${count} workbooks forever?`,
+	deleteForeverManyBody:
+		"The workbooks and their whole history are removed from the disk. This cannot be undone.",
+	someFailed: (failed: number, total: number, message: string) =>
+		`${failed} of ${total} workbooks failed. ${message}`,
 
 	titleLabel: "Workbook title",
 	connection: { connecting: "Connecting", live: "Live", offline: "Offline, retrying" },
@@ -345,6 +356,17 @@ const ko: Messages = {
 	deleteForeverTitle: (title) => `"${title}" 워크북을 영구 삭제할까요?`,
 	deleteForeverBody:
 		"워크북과 모든 변경 기록이 디스크에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+	selectAllEntries: "모두 선택",
+	selectEntry: (title) => `"${title}" 선택`,
+	selectedCount: (count) => `${count}개를 선택했습니다.`,
+	restoreManyTitle: (count) => `워크북 ${count}개 복원`,
+	restoreManyBody: "워크북들을 되돌릴 폴더를 선택하세요.",
+	restoreEachToOriginal: "각 워크북의 원래 폴더",
+	deleteForeverManyTitle: (count) => `워크북 ${count}개를 영구 삭제할까요?`,
+	deleteForeverManyBody:
+		"선택한 워크북과 모든 변경 기록이 디스크에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+	someFailed: (failed, total, message) =>
+		`워크북 ${total}개 중 ${failed}개를 처리하지 못했습니다. ${message}`,
 
 	titleLabel: "워크북 제목",
 	connection: { connecting: "연결 중", live: "실시간", offline: "연결 끊김, 다시 시도 중" },

@@ -1868,6 +1868,108 @@ try {
 		await has("main li", "원래 위치: 지울 폴더/안쪽"),
 	);
 
+	// Several entries at once: the checked ones go back to their own folders or into one folder,
+	// and the heading checkbox checks all of them for delete forever.
+	const trashAll = async (titles, reason) => {
+		const ids = [];
+		for (const [title, folder] of titles) ids.push(await makeWorkbook(title, folder));
+		await call("edit_library", {
+			actions: ids.map((workbook) => ({ action: "delete_workbook", workbook })),
+			reason,
+		});
+		for (const [title] of titles) await has("main li", title);
+		return ids;
+	};
+	const checkEntry = (title) => page.click(`main li input[aria-label="\\"${title}\\" 선택"]`);
+	const SELECT_ALL = 'main input[aria-label="모두 선택"]';
+	const clickBulk = async (label) => {
+		const handle = await page.evaluateHandle(
+			(l) =>
+				[...document.querySelectorAll("main button")].find(
+					(button) => button.closest("li") === null && button.textContent.trim() === l,
+				),
+			label,
+		);
+		if (handle.asElement() === null) throw new Error(`No selection bar button ${label}`);
+		await handle.asElement().click();
+	};
+	const [bulkKeptId, bulkResearchId] = await trashAll(
+		[
+			["일괄 복원 하나", "보관함"],
+			["일괄 복원 둘", "연구"],
+		],
+		"일괄 복원 확인용 삭제",
+	);
+	await checkEntry("일괄 복원 하나");
+	await checkEntry("일괄 복원 둘");
+	check(
+		"two of three checked entries show a selection bar with the count, and the heading checkbox is mixed",
+		(await has("main", "2개를 선택했습니다.")) &&
+			(await page.$eval(SELECT_ALL, (input) => input.indeterminate && !input.checked)),
+	);
+	await clickBulk("복원");
+	await page.waitForSelector("[role=dialog]");
+	check(
+		"the restore dialog for checked entries counts them and offers each its original folder",
+		(await has("[role=dialog]", "워크북 2개 복원")) &&
+			(await has("[role=dialog] button", "각 워크북의 원래 폴더")),
+	);
+	await clickText("[role=dialog] button", "각 워크북의 원래 폴더");
+	const bulkKept = async () => {
+		const workbooks = (await libraryNow()).workbooks;
+		return (
+			workbooks.find((w) => w.id === bulkKeptId)?.folder === "보관함" &&
+			workbooks.find((w) => w.id === bulkResearchId)?.folder === "연구"
+		);
+	};
+	check(
+		"the checked entries go back to their own folders, the third stays, and the selection clears",
+		(await gone("main li", "일괄 복원 하나")) &&
+			(await gone("main li", "일괄 복원 둘")) &&
+			(await bulkKept()) &&
+			(await has("main li", "폴더째 삭제")) &&
+			(await gone("main", "개를 선택했습니다")),
+	);
+
+	const movedIds = await trashAll(
+		[
+			["일괄 이동 하나", "보관함"],
+			["일괄 이동 둘", undefined],
+			["일괄 영구 삭제", undefined],
+		],
+		"일괄 이동 확인용 삭제",
+	);
+	await checkEntry("일괄 이동 하나");
+	await checkEntry("일괄 이동 둘");
+	await clickBulk("복원");
+	await page.waitForSelector("[role=dialog]");
+	await clickText("[role=dialog] li button", "연구");
+	const movedFolders = async () =>
+		(await libraryNow()).workbooks.filter((w) => movedIds.includes(w.id)).map((w) => w.folder);
+	check(
+		"checked entries restored into a chosen folder all land in it",
+		(await gone("main li", "일괄 이동 하나")) &&
+			(await gone("main li", "일괄 이동 둘")) &&
+			JSON.stringify(await movedFolders()) === '["연구","연구"]',
+		JSON.stringify(await movedFolders()),
+	);
+
+	await page.click(SELECT_ALL);
+	await has("main", "2개를 선택했습니다.");
+	await clickBulk("영구 삭제");
+	check(
+		"delete forever of the checked entries asks once, with the count, and says it cannot be undone",
+		(await has("[role=alertdialog]", "워크북 2개를 영구 삭제할까요?")) &&
+			(await has("[role=alertdialog]", "되돌릴 수 없습니다")),
+	);
+	await clickText("[role=alertdialog] button", "영구 삭제");
+	check(
+		"delete forever of all checked entries empties the trash and removes the selection bar",
+		(await has("main", "휴지통이 비어 있습니다")) &&
+			(await gone("main", "개를 선택했습니다")) &&
+			(await inTrash()).length === 0,
+	);
+
 	await call("write_rows", {
 		workbook: keptId,
 		sheet: "목록",
