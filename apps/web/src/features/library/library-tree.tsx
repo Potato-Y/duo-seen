@@ -35,7 +35,7 @@ import { DEFAULT_FOLDER_NAME, DEFAULT_WORKBOOK_TITLE } from "../../shared/defaul
 import { m } from "../../shared/messages.ts";
 import { Link, navigate, workbookPath } from "../../shared/navigation.tsx";
 import { showToast } from "../../shared/toast.ts";
-import { FOCUS } from "../../shared/ui/classes.ts";
+import { BUTTON, FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu } from "../../shared/ui/menu.tsx";
@@ -52,6 +52,8 @@ import {
 } from "./build-tree.ts";
 import { reloadLibrary, useLibrary } from "./library-store.ts";
 import { MoveDialog } from "./move-dialog.tsx";
+import { deleteTargets, pruneSelection, toggled, useRunEach } from "./selection.ts";
+import { SelectionBar } from "./selection-bar.tsx";
 
 type Movable =
 	| { readonly kind: "folder"; readonly path: string }
@@ -74,7 +76,14 @@ type Dialog =
 	| { readonly kind: "move"; readonly item: Movable }
 	| { readonly kind: "delete"; readonly workbook: WorkbookSummary }
 	/** `count` workbooks in the folder, at any depth, go to the trash with it. */
-	| { readonly kind: "delete-folder"; readonly path: string; readonly count: number };
+	| { readonly kind: "delete-folder"; readonly path: string; readonly count: number }
+	/** `count` checked items, sent as `items`, take `trashed` workbooks to the trash. */
+	| {
+			readonly kind: "delete-checked";
+			readonly items: readonly Movable[];
+			readonly count: number;
+			readonly trashed: number;
+	  };
 
 const OPEN_FOLDERS_KEY = "duo-seen:open-folders";
 /** Our own drag data types, so that a drag of a file or of text is not taken for a workbook or a folder. */
@@ -115,6 +124,7 @@ const DROP_MARK = "bg-blue-100 text-blue-900 ring-2 ring-inset ring-blue-400";
 // and a row with a background of its own, such as the open workbook, cut the ring.
 const ROOT_DROP_MARK =
 	"after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:bg-blue-500/10 after:ring-2 after:ring-inset after:ring-blue-400";
+const CHECKBOX = "ml-1 size-4 shrink-0 accent-neutral-800";
 const ROW_MENU =
 	"size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
@@ -126,10 +136,18 @@ type LibraryTreeProps = {
 	query?: string;
 	/** Empties the query, so that a draft row is not filtered out. */
 	onClearQuery?: () => void;
+	/** Gives each workbook and folder a checkbox, and the checked ones a bar to delete them. */
+	selectable?: boolean;
 };
 
 /** The folders and workbooks of the library, on the home page and beside an open workbook. */
-export function LibraryTree({ currentId, heading, query = "", onClearQuery }: LibraryTreeProps) {
+export function LibraryTree({
+	currentId,
+	heading,
+	query = "",
+	onClearQuery,
+	selectable = false,
+}: LibraryTreeProps) {
 	const library = useLibrary();
 	const tree = useMemo(() => (library === null ? null : buildTree(library)), [library]);
 	const shown = useMemo(() => (tree === null ? null : filterTree(tree, query)), [tree, query]);
@@ -141,6 +159,30 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 	const [dragging, setDragging] = useState<Movable | null>(null);
 	const [over, setOver] = useState<string | null>(null);
 	const currentFolder = library?.workbooks.find((workbook) => workbook.id === currentId)?.folder;
+	const [checkedFolders, setCheckedFolders] = useState<ReadonlySet<string>>(new Set());
+	const [checkedWorkbooks, setCheckedWorkbooks] = useState<ReadonlySet<WorkbookId>>(new Set());
+	const { running, runEach } = useRunEach(reloadLibrary);
+	useEffect(() => {
+		if (library === null) return;
+		setCheckedFolders((now) => pruneSelection(now, library.folders));
+		setCheckedWorkbooks((now) =>
+			pruneSelection(
+				now,
+				library.workbooks.map((workbook) => workbook.id),
+			),
+		);
+	}, [library]);
+	/** The checkbox at the start of a row, when the tree is selectable. */
+	const checkbox = (label: string, checked: boolean, onChange: (on: boolean) => void) =>
+		selectable && (
+			<input
+				type="checkbox"
+				aria-label={label}
+				className={CHECKBOX}
+				checked={checked}
+				onChange={(event) => onChange(event.target.checked)}
+			/>
+		);
 
 	// The folders above the current workbook are always open, and so is every folder of a search.
 	const isOpen = (path: string) =>
@@ -223,6 +265,7 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 		initial: string,
 	) => (
 		<div className={`${ROW} text-neutral-700`}>
+			{selectable && <span className={CHECKBOX} aria-hidden />}
 			<div className="flex min-w-0 flex-1 items-start gap-1.5 py-0.5 pr-1" style={indent(depth)}>
 				<span className="flex h-6 shrink-0 items-center gap-1.5">{lead}</span>
 				<NameBox
@@ -363,6 +406,9 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 						<div
 							className={`${ROW} ${current ? "bg-blue-50 font-medium text-blue-900" : "text-neutral-700 hover:bg-neutral-100"}`}
 						>
+							{checkbox(m.selectWorkbook(workbook.title), checkedWorkbooks.has(workbook.id), (on) =>
+								setCheckedWorkbooks((now) => toggled(now, workbook.id, on)),
+							)}
 							<Link
 								href={workbookPath(workbook.id)}
 								aria-current={current ? "page" : undefined}
@@ -423,6 +469,9 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 						<div
 							className={`${ROW} ${over === node.path ? DROP_MARK : "text-neutral-700 hover:bg-neutral-100"}`}
 						>
+							{checkbox(m.selectFolder(node.name), checkedFolders.has(node.path), (on) =>
+								setCheckedFolders((now) => toggled(now, node.path, on)),
+							)}
 							<button
 								type="button"
 								aria-expanded={open}
@@ -497,7 +546,8 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 							!searching && (
 								<p
 									className="py-1 text-xs text-neutral-400"
-									style={{ paddingLeft: `${4 + (depth + 1) * 14 + 34}px` }}
+									// A row's checkbox takes 22px: its margin, its width, and the gap after it.
+									style={{ paddingLeft: `${4 + (depth + 1) * 14 + 34 + (selectable ? 22 : 0)}px` }}
 								>
 									{m.emptyFolder}
 								</p>
@@ -515,6 +565,21 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 	const moving = dialog?.kind === "move" ? dialog.item : null;
 	const deleting = dialog?.kind === "delete" ? dialog.workbook : null;
 	const deletingFolder = dialog?.kind === "delete-folder" ? dialog : null;
+	const deletingChecked = dialog?.kind === "delete-checked" ? dialog : null;
+	const checkedCount = checkedFolders.size + checkedWorkbooks.size;
+	const askDeleteChecked = () => {
+		if (library === null) return;
+		const targets = deleteTargets(library, checkedFolders, checkedWorkbooks);
+		setDialog({
+			kind: "delete-checked",
+			items: [
+				...targets.folders.map((path): Movable => ({ kind: "folder", path })),
+				...targets.workbooks.map((workbook): Movable => ({ kind: "workbook", workbook })),
+			],
+			count: checkedCount,
+			trashed: targets.trashed,
+		});
+	};
 	const close = (open: boolean) => !open && setDialog(null);
 	const topDraft = draftIn(ROOT_FOLDER, 0);
 
@@ -544,6 +609,14 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 					<FolderPlus size={16} />
 				</IconButton>
 			</div>
+			{selectable && checkedCount > 0 && (
+				<SelectionBar count={checkedCount} className="rounded-md border border-neutral-200">
+					<button type="button" className={BUTTON} disabled={running} onClick={askDeleteChecked}>
+						<Trash2 size={14} aria-hidden />
+						{m.delete}
+					</button>
+				</SelectionBar>
+			)}
 			{shown === null ? (
 				<p className="px-2 py-1 text-sm text-neutral-400">{m.loading}</p>
 			) : shown.length === 0 && topDraft === null ? (
@@ -600,6 +673,21 @@ export function LibraryTree({ currentId, heading, query = "", onClearQuery }: Li
 					if (deleting === null) return;
 					void run(() => deleteWorkbook(deleting.id)).then((done) => {
 						if (done && deleting.id === currentId) navigate("/");
+					});
+				}}
+			/>
+			<ConfirmDialog
+				open={deletingChecked !== null}
+				onOpenChange={close}
+				title={m.deleteCheckedTitle(deletingChecked?.count ?? 0)}
+				description={m.deleteCheckedBody(deletingChecked?.trashed ?? 0)}
+				confirmLabel={m.delete}
+				danger
+				onConfirm={() => {
+					if (deletingChecked === null) return;
+					void runEach(deletingChecked.items, async (item) => {
+						if (item.kind === "folder") await deleteFolder(item.path);
+						else await deleteWorkbook(item.workbook.id);
 					});
 				}}
 			/>

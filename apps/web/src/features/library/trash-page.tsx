@@ -19,7 +19,8 @@ import { buildTree, moveTargets } from "./build-tree.ts";
 import { folderLabel } from "./folder-picker.tsx";
 import { reloadLibrary, useLibrary } from "./library-store.ts";
 import { RestoreDialog } from "./restore-dialog.tsx";
-import { pruneSelection } from "./trash-selection.ts";
+import { pruneSelection, toggled, useRunEach } from "./selection.ts";
+import { SelectionBar } from "./selection-bar.tsx";
 
 /**
  * The one dialog of the page that is open, with the entries it acts on: the one of a button in its
@@ -52,7 +53,12 @@ export function TrashPage() {
 			const next = await listTrash();
 			if (current !== loads.current) return;
 			setEntries(next);
-			setSelected((now) => pruneSelection(now, next));
+			setSelected((now) =>
+				pruneSelection(
+					now,
+					next.map((entry) => entry.id),
+				),
+			);
 		} catch (error) {
 			if (current !== loads.current) return;
 			showToast(errorMessage(error));
@@ -69,42 +75,13 @@ export function TrashPage() {
 		return openLibraryStream({ onOpen: refresh, onLibrary: refresh });
 	}, [reload]);
 
-	/**
-	 * Runs an action of this page on each entry, one after another, and loads the trash again. A
-	 * failure stops none of the rest, and one toast tells of the failures.
-	 */
-	const runEach = async (
-		targets: readonly TrashEntry[],
-		action: (entry: TrashEntry) => Promise<void>,
-	) => {
-		let failed = 0;
-		let firstError = "";
-		for (const entry of targets) {
-			try {
-				await action(entry);
-			} catch (error) {
-				if (failed++ === 0) firstError = errorMessage(error);
-			}
-		}
-		if (failed > 0) {
-			showToast(
-				targets.length === 1 ? firstError : m.someFailed(failed, targets.length, firstError),
-			);
-		}
-		await reload();
-	};
+	const { running, runEach } = useRunEach(reload);
 	const close = (open: boolean) => !open && setDialog(NO_DIALOG);
 	const restoring = dialog.kind === "restore" ? dialog.entries : [];
 	const purging = dialog.kind === "delete-forever" ? dialog.entries : [];
 	const checked = entries?.filter((entry) => selected.has(entry.id)) ?? [];
 	const allChecked = entries !== null && checked.length === entries.length;
-	const toggle = (id: WorkbookId, on: boolean) =>
-		setSelected((now) => {
-			const next = new Set(now);
-			if (on) next.add(id);
-			else next.delete(id);
-			return next;
-		});
+	const toggle = (id: WorkbookId, on: boolean) => setSelected((now) => toggled(now, id, on));
 
 	return (
 		<main className="mx-auto w-full max-w-3xl px-6 py-10">
@@ -123,43 +100,34 @@ export function TrashPage() {
 				<p className="mt-6 text-sm text-neutral-500">{m.trashEmpty}</p>
 			) : (
 				<div className="mt-6 rounded-md border border-neutral-200">
-					<div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 bg-neutral-50 px-3 py-2">
-						<label className="flex flex-1 items-center gap-3 text-sm text-neutral-600">
-							<input
-								type="checkbox"
-								aria-label={m.selectAllEntries}
-								className="size-4 accent-neutral-800"
-								checked={allChecked}
-								ref={(input) => {
-									if (input !== null) input.indeterminate = checked.length > 0 && !allChecked;
-								}}
-								onChange={() =>
-									setSelected(new Set(allChecked ? [] : entries.map((entry) => entry.id)))
-								}
-							/>
-							{checked.length === 0 ? m.selectAllEntries : m.selectedCount(checked.length)}
-						</label>
-						{checked.length > 0 && (
-							<div className="flex shrink-0 gap-2">
-								<button
-									type="button"
-									className={BUTTON}
-									onClick={() => setDialog({ kind: "restore", entries: checked })}
-								>
-									<RotateCcw size={14} aria-hidden />
-									{m.restore}
-								</button>
-								<button
-									type="button"
-									className={BUTTON}
-									onClick={() => setDialog({ kind: "delete-forever", entries: checked })}
-								>
-									<Trash2 size={14} aria-hidden />
-									{m.deleteForever}
-								</button>
-							</div>
-						)}
-					</div>
+					<SelectionBar
+						count={checked.length}
+						all={{
+							checked: allChecked,
+							onChange: () =>
+								setSelected(new Set(allChecked ? [] : entries.map((entry) => entry.id))),
+						}}
+						className="border-b border-neutral-200"
+					>
+						<button
+							type="button"
+							className={BUTTON}
+							disabled={running}
+							onClick={() => setDialog({ kind: "restore", entries: checked })}
+						>
+							<RotateCcw size={14} aria-hidden />
+							{m.restore}
+						</button>
+						<button
+							type="button"
+							className={BUTTON}
+							disabled={running}
+							onClick={() => setDialog({ kind: "delete-forever", entries: checked })}
+						>
+							<Trash2 size={14} aria-hidden />
+							{m.deleteForever}
+						</button>
+					</SelectionBar>
 					<ul className="divide-y divide-neutral-200">
 						{entries.map((entry) => (
 							<li key={entry.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
@@ -199,6 +167,7 @@ export function TrashPage() {
 									<button
 										type="button"
 										className={BUTTON}
+										disabled={running}
 										onClick={() => setDialog({ kind: "restore", entries: [entry] })}
 									>
 										<RotateCcw size={14} aria-hidden />
@@ -207,6 +176,7 @@ export function TrashPage() {
 									<button
 										type="button"
 										className={BUTTON}
+										disabled={running}
 										onClick={() => setDialog({ kind: "delete-forever", entries: [entry] })}
 									>
 										<Trash2 size={14} aria-hidden />

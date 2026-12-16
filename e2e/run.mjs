@@ -1970,6 +1970,57 @@ try {
 			(await inTrash()).length === 0,
 	);
 
+	// The tree of the home page: checked workbooks and folders go to the trash in one go, and a
+	// checked folder takes what is inside it.
+	await makeWorkbook("트리 일괄 하나");
+	await makeWorkbook("일괄 폴더 하나", "일괄 폴더");
+	await makeWorkbook("일괄 폴더 둘", "일괄 폴더/안쪽");
+	await page.click('main a[href="/"]');
+	const checkItem = (label) =>
+		page.click(`main li input[aria-label="${label.replaceAll('"', '\\"')}"]`);
+	await page.waitForSelector('main input[aria-label="\\"트리 일괄 하나\\" 워크북 선택"]');
+	await checkItem('"트리 일괄 하나" 워크북 선택');
+	await checkItem('"일괄 폴더" 폴더 선택');
+	check("two checked items in the tree show the count", await has("main", "2개를 선택했습니다."));
+	await clickBulk("삭제");
+	check(
+		"the delete confirmation of the tree counts the workbooks inside the checked folder",
+		(await has("[role=alertdialog]", "선택한 항목 2개를 삭제할까요?")) &&
+			(await has("[role=alertdialog]", "워크북 3개가 휴지통으로 이동합니다")),
+	);
+	await clickText("[role=alertdialog] button", "삭제");
+	const treeTrash = async () =>
+		JSON.stringify((await inTrash()).map((entry) => `${entry.title}:${entry.folder}`).sort());
+	check(
+		"checked items leave the tree and the selection, and the trash has each workbook with its folder",
+		(await gone("main a", "트리 일괄 하나")) &&
+			(await gone("main button[aria-expanded]", "일괄 폴더")) &&
+			(await gone("main", "개를 선택했습니다")) &&
+			(await treeTrash()) ===
+				'["일괄 폴더 둘:일괄 폴더/안쪽","일괄 폴더 하나:일괄 폴더","트리 일괄 하나:"]',
+		await treeTrash(),
+	);
+
+	await makeWorkbook("한 번 세는 워크북", "한 번 세는 폴더");
+	await has("main button[aria-expanded]", "한 번 세는 폴더");
+	await clickText("main button[aria-expanded=false]", "한 번 세는 폴더");
+	await page.waitForSelector('main input[aria-label="\\"한 번 세는 워크북\\" 워크북 선택"]');
+	await checkItem('"한 번 세는 폴더" 폴더 선택');
+	await checkItem('"한 번 세는 워크북" 워크북 선택');
+	await clickBulk("삭제");
+	check(
+		"a workbook checked with its folder counts once in the confirmation",
+		(await has("[role=alertdialog]", "선택한 항목 2개를 삭제할까요?")) &&
+			(await has("[role=alertdialog]", "워크북 1개가 휴지통으로 이동합니다")),
+	);
+	await clickText("[role=alertdialog] button", "삭제");
+	check(
+		"the folder and the workbook in it go to the trash without a failure",
+		(await gone("main button[aria-expanded]", "한 번 세는 폴더")) &&
+			(await inTrash()).length === 4 &&
+			(await page.$$eval("[role=status]", (toasts) => toasts.every((t) => t.textContent === ""))),
+	);
+
 	await call("write_rows", {
 		workbook: keptId,
 		sheet: "목록",
@@ -1989,6 +2040,10 @@ try {
 			(await has("aside ol > li:first-child", "복원")) &&
 			(await gone(".rdg-row", "지울 행")),
 		restoredRev,
+	);
+	check(
+		"the tree in the sidebar of a workbook page has no checkboxes",
+		(await has("nav a", "원래 폴더로 복원")) && (await page.$("nav input[type=checkbox]")) === null,
 	);
 
 	const xlsxUrl = await call("export_workbook", { workbook: keptId, format: "xlsx" });

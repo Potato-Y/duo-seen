@@ -35,7 +35,7 @@ export function LibraryPage() {
 				onChange={(event) => setQuery(event.target.value)}
 			/>
 			<section aria-label={m.workbooks} className="mt-6">
-				<LibraryTree query={query} onClearQuery={() => setQuery("")} />
+				<LibraryTree query={query} onClearQuery={() => setQuery("")} selectable />
 			</section>
 		</main>
 	);

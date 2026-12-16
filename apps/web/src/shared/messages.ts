@@ -124,7 +124,15 @@ const en = {
 	deleteForeverManyBody:
 		"The workbooks and their whole history are removed from the disk. This cannot be undone.",
 	someFailed: (failed: number, total: number, message: string) =>
-		`${failed} of ${total} workbooks failed. ${message}`,
+		`${failed} of ${total} items failed. ${message}`,
+	selectWorkbook: (title: string) => `Select the workbook "${title}"`,
+	selectFolder: (name: string) => `Select the folder "${name}"`,
+	deleteCheckedTitle: (count: number) =>
+		count === 1 ? "Delete the selected item?" : `Delete ${count} selected items?`,
+	deleteCheckedBody: (trashed: number) =>
+		trashed === 0
+			? "The selected folders are empty. They are removed."
+			: `${trashed === 1 ? "1 workbook moves" : `${trashed} workbooks move`} to the trash, those in the selected folders included. You can restore ${trashed === 1 ? "it" : "them"} from the trash.`,
 
 	titleLabel: "Workbook title",
 	connection: { connecting: "Connecting", live: "Live", offline: "Offline, retrying" },
@@ -366,7 +374,14 @@ const ko: Messages = {
 	deleteForeverManyBody:
 		"선택한 워크북과 모든 변경 기록이 디스크에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
 	someFailed: (failed, total, message) =>
-		`워크북 ${total}개 중 ${failed}개를 처리하지 못했습니다. ${message}`,
+		`항목 ${total}개 중 ${failed}개를 처리하지 못했습니다. ${message}`,
+	selectWorkbook: (title) => `"${title}" 워크북 선택`,
+	selectFolder: (name) => `"${name}" 폴더 선택`,
+	deleteCheckedTitle: (count) => `선택한 항목 ${count}개를 삭제할까요?`,
+	deleteCheckedBody: (trashed) =>
+		trashed === 0
+			? "선택한 폴더가 비어 있으므로 폴더만 삭제됩니다."
+			: `선택한 폴더 안의 워크북을 포함하여 워크북 ${trashed}개가 휴지통으로 이동합니다. 휴지통에서 복원할 수 있습니다.`,
 
 	titleLabel: "워크북 제목",
 	connection: { connecting: "연결 중", live: "실시간", offline: "연결 끊김, 다시 시도 중" },
