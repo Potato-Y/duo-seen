@@ -20,7 +20,7 @@ async function main(): Promise<void> {
 	const stored = await readOrCreateToken(config.dataDir);
 	const token = config.requireToken ? (config.token ?? stored) : undefined;
 	const service = createWorkbookService(new WorkbookStore(config.dataDir));
-	const mcp = createMcpEndpoint(service, pkg.version);
+	const mcp = createMcpEndpoint(service, pkg.version, token !== undefined);
 	// The web build sits in `public/` next to the running file: dist/public in the package.
 	const publicDir = fileURLToPath(new URL("./public", import.meta.url));
 	// The entry script of the web build that this process started with. A page compares it with

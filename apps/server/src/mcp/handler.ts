@@ -29,9 +29,18 @@ function agentName(request: Request | undefined, ctx: unknown): string {
 	return name.slice(0, MAX_AGENT_NAME);
 }
 
-/** The MCP endpoint: a stateless handler that builds one `McpServer` per request (ADR 0008). */
-export function createMcpEndpoint(service: WorkbookService, version: string) {
+/**
+ * The MCP endpoint: a stateless handler that builds one `McpServer` per request (ADR 0008).
+ * `tokenRequired` tells an agent to send the token when it fetches an export URL.
+ */
+export function createMcpEndpoint(
+	service: WorkbookService,
+	version: string,
+	tokenRequired: boolean,
+) {
 	return createMcpHandler(({ requestInfo }) => {
+		// An export URL names this server as the agent reached it.
+		const origin = requestInfo === undefined ? "" : new URL(requestInfo.url).origin;
 		const server = new McpServer({ name: "duo-seen", version }, { instructions: INSTRUCTIONS });
 		// A request that reached this handler passed the guard. It is an agent, which may do what the
 		// owner does except delete for good (ADR 0011, ADR 0017).
@@ -39,7 +48,7 @@ export function createMcpEndpoint(service: WorkbookService, version: string) {
 			actor: { kind: "agent", name: agentName(requestInfo, ctx) },
 			role: "agent",
 		});
-		registerReadTools(server, service, caller);
+		registerReadTools(server, service, caller, { origin, tokenRequired });
 		registerWriteTools(server, service, caller);
 		return server;
 	});

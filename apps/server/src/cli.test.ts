@@ -1431,3 +1431,158 @@ describe("trash", () => {
 		expect(text).toContain("event: library\ndata: {}\n\n");
 	});
 });
+
+describe("the library over MCP", () => {
+	const disk = (...names: string[]) => join(dataDir, "workbooks", ...names);
+
+	async function tool(client: Client, name: string, args: Record<string, unknown>) {
+		const result = await client.callTool({ name, arguments: args });
+		return { text: textOf(result), isError: result.isError === true };
+	}
+
+	it("move, delete, and restore workbooks and create, rename, and delete folders with edit_library", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const edit = (actions: unknown[], reason = "Sort the research") =>
+			tool(client, "edit_library", { actions, reason });
+
+		const first = await edit([
+			{ action: "create_folder", path: "inbox" },
+			{ action: "move_workbook", workbook: id, folder: "inbox" },
+			{ action: "move_folder", from: "inbox", to: "archive" },
+			{ action: "delete_workbook", workbook: id },
+		]);
+		expect(first).toEqual({
+			isError: false,
+			text: [
+				"created /inbox",
+				`moved ${id} to /inbox`,
+				"moved /inbox to /archive",
+				`moved ${id} to the trash`,
+			].join("\n"),
+		});
+		const trash = await tool(client, "list_workbooks", { trash: true });
+		expect(trash.text).toMatch(
+			new RegExp(
+				`^${id} \\| Competitors \\| from /archive \\| deleted \\S+ \\| by agent test-agent \\| Sort the research$`,
+			),
+		);
+		expect((await tool(client, "list_workbooks", { trash: true, folder: "other" })).text).toBe(
+			"The trash holds no workbooks from /other.",
+		);
+
+		const second = await edit([
+			{ action: "restore_workbook", workbook: id, folder: "kept/2026" },
+			{ action: "delete_folder", path: "archive" },
+			{ action: "delete_folder", path: "kept" },
+		]);
+		expect(second.text).toBe(
+			[
+				`restored ${id} from the trash to /kept/2026`,
+				"deleted /archive, 0 workbooks moved to the trash",
+				"deleted /kept, 1 workbook moved to the trash",
+			].join("\n"),
+		);
+		expect(await trashOf(server)).toMatchObject([
+			{ id, folder: "kept/2026", actor: { kind: "agent" }, reason: "Sort the research" },
+		]);
+		expect(await readdir(disk())).toEqual([]);
+		await client.close();
+	});
+
+	it("stop edit_library at the first failure, say which actions ran, and never delete for good", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const failed = await tool(client, "edit_library", {
+			actions: [
+				{ action: "create_folder", path: "a" },
+				{ action: "move_workbook", workbook: "nosuchbook", folder: "a" },
+				{ action: "create_folder", path: "b" },
+				{ action: "create_folder", path: "c" },
+			],
+			reason: "Sort",
+		});
+		expect(failed.isError).toBe(true);
+		const lines = failed.text.split("\n");
+		expect(lines[0]).toBe("created /a");
+		expect(lines[1]).toMatch(
+			/^stopped at action 2 \(move_workbook\): Unknown workbook "nosuchbook"/,
+		);
+		expect(lines[2]).toBe("2 later actions did not run");
+		expect(await readdir(disk())).toEqual(["a", id].sort());
+
+		const silent = await tool(client, "edit_library", {
+			actions: [{ action: "delete_workbook", workbook: id }],
+			reason: " ",
+		});
+		expect(silent.isError).toBe(true);
+		expect(existsSync(disk(id, "changes.jsonl"))).toBe(true);
+
+		await tool(client, "edit_library", {
+			actions: [{ action: "delete_workbook", workbook: id }],
+			reason: "Try to delete for good next",
+		});
+		const purge = await tool(client, "edit_library", {
+			actions: [{ action: "purge_workbook", workbook: id }],
+			reason: "Delete it for good",
+		});
+		expect(purge.isError).toBe(true);
+		expect(await trashOf(server)).toMatchObject([{ id }]);
+		await client.close();
+	});
+
+	it("give export_workbook a URL of this server that downloads the file", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		await addRow(server, id, "Samsung SDI");
+		const client = await connectMcp(server);
+		const exportUrl = async (args: Record<string, unknown>) =>
+			tool(client, "export_workbook", { workbook: id, ...args });
+
+		const xlsx = await exportUrl({ format: "xlsx" });
+		expect(xlsx.text).toBe(`${server.base}/api/workbooks/${id}/export.xlsx`);
+		const file = await fetch(xlsx.text);
+		expect(file.status).toBe(200);
+		expect(
+			Buffer.from(await file.arrayBuffer())
+				.subarray(0, 2)
+				.toString(),
+		).toBe("PK");
+
+		expect((await exportUrl({ format: "csv" })).isError).toBe(true);
+		const csv = await exportUrl({ format: "csv", sheet: "Sheet 1" });
+		expect(csv.text).toBe(`${server.base}/api/workbooks/${id}/sheets/s1/export.csv`);
+		expect(await (await fetch(csv.text)).text()).toContain("Samsung SDI");
+		const zip = await exportUrl({ format: "html_zip", lang: "ko" });
+		expect(zip.text).toBe(`${server.base}/api/workbooks/${id}/export-html.zip?lang=ko`);
+		expect((await exportUrl({ format: "html", sheet: "Nope" })).isError).toBe(true);
+		await client.close();
+	});
+
+	it("tell an agent to send the token with an export URL when the server requires it", async () => {
+		const server = await start(dataDir, ["--require-token"]);
+		const token = (await readFile(join(dataDir, "token"), "utf8")).trim();
+		const authorization = `Bearer ${token}`;
+		const created = await fetch(`${server.base}/api/workbooks`, {
+			method: "POST",
+			headers: { "content-type": "application/json", authorization },
+			body: JSON.stringify({ title: "Locked" }),
+		});
+		const { id } = (await created.json()) as Workbook;
+		const client = new Client({ name: "vitest", version: "1.0.0" });
+		await client.connect(
+			new StreamableHTTPClientTransport(new URL(`${server.base}/mcp`), {
+				requestInit: { headers: { authorization } },
+			}),
+		);
+		const [url, hint] = (
+			await tool(client, "export_workbook", { workbook: id, format: "xlsx" })
+		).text.split("\n");
+		expect(hint).toContain('"Authorization: Bearer <token>"');
+		expect((await fetch(url ?? "")).status).toBe(401);
+		expect((await fetch(url ?? "", { headers: { authorization } })).status).toBe(200);
+		await client.close();
+	});
+});
