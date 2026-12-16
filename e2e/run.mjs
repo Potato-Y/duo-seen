@@ -219,6 +219,25 @@ try {
 				() => false,
 			)),
 	);
+	// The default names follow the page language. Escape closes each draft and creates nothing.
+	const draftValue = async (button, label) => {
+		await page.click(`main button[aria-label="${button}"]`);
+		const box = await page
+			.waitForSelector(`main input[aria-label="${label}"]`, { timeout: 3000 })
+			.catch(() => null);
+		const value = await box?.evaluate((input) => input.value);
+		await page.keyboard.press("Escape");
+		return value;
+	};
+	const enDrafts = [
+		await draftValue("New workbook", "Title of the new workbook"),
+		await draftValue("New folder", "Name of the new folder"),
+	].join(", ");
+	check(
+		"an English page offers English default names for a new workbook and a new folder",
+		enDrafts === "Untitled workbook, New folder",
+		enDrafts,
+	);
 	await page.goto(`${base}/w/${encodeURIComponent(id)}`);
 	const sidebarSettings = await page
 		.waitForSelector('nav a[href="/settings"]', { timeout: 6000 })
@@ -262,7 +281,7 @@ try {
 	}));
 	check(
 		"a new workbook starts as a draft row with the default title, focused and selected",
-		draftState?.value === "Untitled workbook" && draftState.focused && draftState.selected,
+		draftState?.value === "제목 없는 워크북" && draftState.focused && draftState.selected,
 		JSON.stringify(draftState),
 	);
 	await page.keyboard.press("Escape");
@@ -311,6 +330,14 @@ try {
 			homeMade.title === "홈에서 만든 워크북" &&
 			(await has("header", "홈에서 만든 워크북")),
 		`${homeMade.rev} ${homeMade.title}`,
+	);
+	const homeSheets = JSON.stringify(
+		homeMade.sheets?.map((sheet) => [sheet.name, ...sheet.columns.map((column) => column.name)]),
+	);
+	check(
+		"a workbook made on a Korean page has its first sheet and column named in Korean",
+		homeSheets === '[["시트 1","이름"]]',
+		homeSheets,
 	);
 	await page.goto(`${base}/`);
 	check(
@@ -792,17 +819,26 @@ try {
 	const secondDefault = await (await newFolderBox())?.evaluate((input) => input.value);
 	await page.keyboard.press("Enter");
 	await sleep(300);
-	const defaults = (await libraryNow()).folders.filter((path) => path.startsWith("New folder"));
+	const defaults = (await libraryNow()).folders.filter((path) => path.startsWith("새 폴더"));
 	check(
-		"a new folder takes the default name, and the next one the next free name",
-		firstDefault === "New folder" &&
-			secondDefault === "New folder 2" &&
-			defaults.join(",") === "New folder,New folder 2" &&
-			(await has("nav button[aria-expanded]", "New folder 2")),
+		"a new folder takes the Korean default name, and the next one the next free name",
+		firstDefault === "새 폴더" &&
+			secondDefault === "새 폴더 2" &&
+			defaults.join(",") === "새 폴더,새 폴더 2" &&
+			(await has("nav button[aria-expanded]", "새 폴더 2")),
 		`${firstDefault} ${secondDefault} ${defaults.join(",")}`,
 	);
-	await folderMenu("New folder", /폴더 삭제/);
-	await folderMenu("New folder 2", /폴더 삭제/);
+	// The rows below a deleted folder move up once the delete lands. A click aimed before that
+	// opens the menu of the row that took the place, so the next delete waits for the first.
+	await folderMenu("새 폴더", /폴더 삭제/);
+	await page.waitForFunction(
+		() =>
+			![...document.querySelectorAll("nav button[aria-expanded]")].some(
+				(button) => button.textContent.trim() === "새 폴더",
+			),
+		{ timeout: 6000, polling: 100 },
+	);
+	await folderMenu("새 폴더 2", /폴더 삭제/);
 
 	const sentBefore = creates.length;
 	await newFolderBox();
@@ -849,7 +885,7 @@ try {
 	await page.keyboard.press("Enter");
 	check(
 		"a workbook created from the folder menu opens",
-		await has("nav a[aria-current=page]", "Untitled workbook"),
+		await has("nav a[aria-current=page]", "제목 없는 워크북"),
 	);
 	const made = (await libraryNow()).workbooks.find((w) => w.folder === "자료");
 	check("the new workbook is in that folder", made !== undefined, JSON.stringify(made?.folder));
@@ -869,12 +905,12 @@ try {
 	check(
 		"the move dialog moves the workbook, and its page stays open",
 		(await libraryNow()).workbooks.find((w) => w.id === made?.id)?.folder === "연구" &&
-			(await has("nav a[aria-current=page]", "Untitled workbook")),
+			(await has("nav a[aria-current=page]", "제목 없는 워크북")),
 	);
 
 	await (await ownMenu()).asElement().click();
 	await clickMenuItem(/이름 바꾸기/);
-	const titleBox = await nameBox("nav", '"Untitled workbook" 워크북의 새 제목');
+	const titleBox = await nameBox("nav", '"제목 없는 워크북" 워크북의 새 제목');
 	await page.keyboard.type("사이드바에서 바꾼 제목");
 	await page.keyboard.press("Enter");
 	check(
@@ -920,7 +956,7 @@ try {
 	await search.type("폴더 안");
 	await sleep(300);
 	const found = await page.evaluate(() => ({
-		workbooks: [...document.querySelectorAll("main section a")].map((a) => a.textContent.trim()),
+		workbooks: [...document.querySelectorAll("main section li a")].map((a) => a.textContent.trim()),
 		folders: [...document.querySelectorAll("main button[aria-expanded=true]")].map((b) =>
 			b.textContent.trim(),
 		),
@@ -1453,8 +1489,8 @@ try {
 			(await revOf(reorderId)) === revDelete + 2,
 	);
 
-	// Sheet names: a new sheet is named `Sheet N` on a Korean page, and the person names it in
-	// its tab. A double click on a tab renames the sheet in the same text box.
+	// Sheet names: an agent's workbook starts with `Sheet 1`, a new sheet is named `시트 N` on a
+	// Korean page, and the person names it in its tab. A double click on a tab renames the sheet in the same text box.
 	const namesCreated = await call("create_workbook", {
 		title: "시트 이름",
 		reason: "시트 이름 확인용 workbook 생성",
@@ -1491,13 +1527,13 @@ try {
 	await page.click('nav[aria-label="시트"] button[aria-label="시트 추가"]');
 	const added = await sheetNameBox();
 	check(
-		"a new sheet on a Korean page is named Sheet 2 and its tab holds the name, focused and selected",
-		JSON.stringify(added) === JSON.stringify({ value: "Sheet 2", focused: true, selected: true }),
+		"a new sheet on a Korean page is named 시트 2 and its tab holds the name, focused and selected",
+		JSON.stringify(added) === JSON.stringify({ value: "시트 2", focused: true, selected: true }),
 		JSON.stringify(added),
 	);
 	check(
-		"the first column of a new sheet on a Korean page is named Name",
-		await has(".rdg [role=columnheader]", "Name"),
+		"the first column of a new sheet on a Korean page is named 이름",
+		await has(".rdg [role=columnheader]", "이름"),
 	);
 	await page.keyboard.type("조사 대상");
 	await page.keyboard.press("Enter");
@@ -1507,7 +1543,7 @@ try {
 			(await page.$(NAME_BOX)) === null &&
 			(await revOf(namesId)) === namesRev + 2 &&
 			(await timelineHas(namesEntries + 2)) &&
-			(await has(`${TIMELINE}:first-child`, '시트 이름 변경: "Sheet 2" → "조사 대상"')),
+			(await has(`${TIMELINE}:first-child`, '시트 이름 변경: "시트 2" → "조사 대상"')),
 		`rev ${(await revOf(namesId)) - namesRev}`,
 	);
 
@@ -1515,20 +1551,20 @@ try {
 	const escaped = await sheetNameBox();
 	await page.keyboard.press("Escape");
 	check(
-		"Escape in the tab of a new sheet keeps Sheet 3 and writes only the add",
-		escaped?.value === "Sheet 3" &&
-			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,Sheet 3")) &&
+		"Escape in the tab of a new sheet keeps 시트 3 and writes only the add",
+		escaped?.value === "시트 3" &&
+			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,시트 3")) &&
 			(await page.$(NAME_BOX)) === null &&
 			(await revOf(namesId)) === namesRev + 3,
 		JSON.stringify(escaped),
 	);
 
-	const doubled = await renameTab("Sheet 3");
+	const doubled = await renameTab("시트 3");
 	await page.keyboard.type("비교");
 	await page.keyboard.press("Enter");
 	check(
 		"a double click on a tab opens its name in a text box, and Enter renames the sheet",
-		doubled?.value === "Sheet 3" &&
+		doubled?.value === "시트 3" &&
 			doubled.focused &&
 			(await inOrder(SHEET_TABS, "Sheet 1,조사 대상,비교")) &&
 			(await revOf(namesId)) === namesRev + 4,
@@ -1731,6 +1767,333 @@ try {
 		(rows) => rows.filter((row) => /opacity-50|row-drop/.test(row.className)).length,
 	);
 	check("after the move no row shows a moving mark", marks === 0, String(marks));
+
+	// The trash: an agent deletes over MCP with a reason, and the person restores, deletes forever,
+	// and deletes a folder. The agent also restores a revision and exports.
+	const makeWorkbook = async (title, folder) =>
+		/workbook (\S+)/.exec(
+			await call("create_workbook", {
+				title,
+				folder,
+				sheets: [{ name: "목록", columns: [{ name: "이름", type: "text" }] }],
+				reason: "휴지통 확인용 workbook 생성",
+			}),
+		)?.[1];
+	const keptId = await makeWorkbook("원래 폴더로 복원", "보관함");
+	await call("write_rows", {
+		workbook: keptId,
+		sheet: "목록",
+		reason: "남길 행 추가",
+		rows: [{ cells: { 이름: "남길 행" } }],
+	});
+	const movedId = await makeWorkbook("다른 폴더로 복원");
+	const goneId = await makeWorkbook("영구 삭제할 워크북");
+	await makeWorkbook("폴더째 삭제", "지울 폴더/안쪽");
+	const trashEntry = (title, label) =>
+		page.evaluateHandle(
+			(t, l) =>
+				[
+					...([...document.querySelectorAll("main li")]
+						.find((li) => li.textContent.includes(t))
+						?.querySelectorAll("button") ?? []),
+				].find((button) => button.textContent.trim() === l),
+			title,
+			label,
+		);
+	const inTrash = () => fetch(`${base}/api/trash`).then((r) => r.json());
+
+	check("the sidebar links to the trash", (await page.$('nav a[href="/trash"]')) !== null);
+	await page.click('nav a[href="/trash"]');
+	check("the trash page opens, empty", await has("main", "휴지통이 비어 있습니다"));
+	await call("edit_library", {
+		actions: [{ action: "delete_workbook", workbook: keptId }],
+		reason: "중복된 조사라서 휴지통으로 이동",
+	});
+	check(
+		"an agent's delete shows in the trash without a reload, with its reason, folder, and agent",
+		(await has("main li", "원래 폴더로 복원")) &&
+			(await has("main li", "중복된 조사라서 휴지통으로 이동")) &&
+			(await has("main li", "원래 위치: 보관함")) &&
+			(await has("main li", "에이전트 claude-code")),
+	);
+	await (await trashEntry("원래 폴더로 복원", "복원")).asElement().click();
+	await page.waitForSelector("[role=dialog]");
+	const firstChoice = await page.$eval("[role=dialog] button", (button) => ({
+		text: button.textContent.trim(),
+		focused: document.activeElement === button,
+	}));
+	check(
+		"the restore dialog offers the original folder by name first, with the focus",
+		firstChoice.text === "원래 폴더: 보관함" && firstChoice.focused,
+		JSON.stringify(firstChoice),
+	);
+	await clickText("[role=dialog] button", "원래 폴더: 보관함");
+	const keptRows = await call("read_rows", { workbook: keptId, sheet: "목록" });
+	check(
+		"a workbook restored to its folder leaves the trash and is back there with its rows",
+		(await gone("main li", "원래 폴더로 복원")) &&
+			(await libraryNow()).workbooks.find((w) => w.id === keptId)?.folder === "보관함" &&
+			keptRows.includes("남길 행"),
+		keptRows,
+	);
+
+	await call("edit_library", {
+		actions: [{ action: "delete_workbook", workbook: movedId }],
+		reason: "다른 폴더에 복원하기 위해 삭제",
+	});
+	await has("main li", "다른 폴더로 복원");
+	await (await trashEntry("다른 폴더로 복원", "복원")).asElement().click();
+	await page.waitForSelector("[role=dialog]");
+	await clickText("[role=dialog] li button", "연구");
+	check(
+		"a workbook restored to a chosen folder lands in it",
+		(await gone("main li", "다른 폴더로 복원")) &&
+			(await libraryNow()).workbooks.find((w) => w.id === movedId)?.folder === "연구",
+	);
+
+	// The person deletes from the tree of the home page, and the confirmation says where it goes.
+	await page.click('main a[href="/"]');
+	await page.waitForSelector('main a[href="/trash"]');
+	await page.click('main button[aria-label="\\"영구 삭제할 워크북\\" 워크북 옵션"]');
+	await clickMenuItem(/^삭제$/);
+	check(
+		"the workbook delete confirmation says that it goes to the trash and can be restored",
+		await has("[role=alertdialog]", "휴지통으로 이동합니다. 휴지통에서 다시 복원할 수 있습니다"),
+	);
+	await clickText("[role=alertdialog] button", "삭제");
+	await gone("main a", "영구 삭제할 워크북");
+	await page.click('main button[aria-label="\\"지울 폴더\\" 폴더 옵션"]');
+	await clickMenuItem(/폴더 삭제/);
+	check(
+		"the folder delete confirmation counts the workbooks that go to the trash",
+		await has("[role=alertdialog]", "워크북 1개는 휴지통으로 이동"),
+	);
+	await clickText("[role=alertdialog] button", "삭제");
+	check(
+		"a deleted folder leaves the tree, and its workbook is in the trash with the folder it was in",
+		(await gone("main button[aria-expanded]", "지울 폴더")) &&
+			(await inTrash()).some((e) => e.title === "폴더째 삭제" && e.folder === "지울 폴더/안쪽"),
+	);
+
+	await page.click('main a[href="/trash"]');
+	await has("main li", "영구 삭제할 워크북");
+	const agentPurge = await mcp.callTool({
+		name: "edit_library",
+		arguments: {
+			actions: [{ action: "purge_workbook", workbook: goneId }],
+			reason: "영구 삭제 시도",
+		},
+	});
+	check(
+		"an agent cannot delete for good over MCP",
+		agentPurge.isError === true && (await inTrash()).some((e) => e.id === goneId),
+	);
+	await (await trashEntry("영구 삭제할 워크북", "영구 삭제")).asElement().click();
+	check(
+		"delete forever asks first and says that it cannot be undone",
+		await has("[role=alertdialog]", "되돌릴 수 없습니다"),
+	);
+	await clickText("[role=alertdialog] button", "영구 삭제");
+	check(
+		"delete forever removes the entry from the page and the directory from the disk",
+		(await gone("main li", "영구 삭제할 워크북")) &&
+			!readdirSync(join(dataDir, "trash")).some((name) => name.startsWith(goneId)),
+	);
+	check(
+		"the trash still lists the workbook of the deleted folder",
+		await has("main li", "원래 위치: 지울 폴더/안쪽"),
+	);
+
+	// Several entries at once: the checked ones go back to their own folders or into one folder,
+	// and the heading checkbox checks all of them for delete forever.
+	const trashAll = async (titles, reason) => {
+		const ids = [];
+		for (const [title, folder] of titles) ids.push(await makeWorkbook(title, folder));
+		await call("edit_library", {
+			actions: ids.map((workbook) => ({ action: "delete_workbook", workbook })),
+			reason,
+		});
+		for (const [title] of titles) await has("main li", title);
+		return ids;
+	};
+	const checkEntry = (title) => page.click(`main li input[aria-label="\\"${title}\\" 선택"]`);
+	const SELECT_ALL = 'main input[aria-label="모두 선택"]';
+	const clickBulk = async (label) => {
+		const handle = await page.evaluateHandle(
+			(l) =>
+				[...document.querySelectorAll("main button")].find(
+					(button) => button.closest("li") === null && button.textContent.trim() === l,
+				),
+			label,
+		);
+		if (handle.asElement() === null) throw new Error(`No selection bar button ${label}`);
+		await handle.asElement().click();
+	};
+	const [bulkKeptId, bulkResearchId] = await trashAll(
+		[
+			["일괄 복원 하나", "보관함"],
+			["일괄 복원 둘", "연구"],
+		],
+		"일괄 복원 확인용 삭제",
+	);
+	await checkEntry("일괄 복원 하나");
+	await checkEntry("일괄 복원 둘");
+	check(
+		"two of three checked entries show a selection bar with the count, and the heading checkbox is mixed",
+		(await has("main", "2개를 선택했습니다.")) &&
+			(await page.$eval(SELECT_ALL, (input) => input.indeterminate && !input.checked)),
+	);
+	await clickBulk("복원");
+	await page.waitForSelector("[role=dialog]");
+	check(
+		"the restore dialog for checked entries counts them and offers each its original folder",
+		(await has("[role=dialog]", "워크북 2개 복원")) &&
+			(await has("[role=dialog] button", "각 워크북의 원래 폴더")),
+	);
+	await clickText("[role=dialog] button", "각 워크북의 원래 폴더");
+	const bulkKept = async () => {
+		const workbooks = (await libraryNow()).workbooks;
+		return (
+			workbooks.find((w) => w.id === bulkKeptId)?.folder === "보관함" &&
+			workbooks.find((w) => w.id === bulkResearchId)?.folder === "연구"
+		);
+	};
+	check(
+		"the checked entries go back to their own folders, the third stays, and the selection clears",
+		(await gone("main li", "일괄 복원 하나")) &&
+			(await gone("main li", "일괄 복원 둘")) &&
+			(await bulkKept()) &&
+			(await has("main li", "폴더째 삭제")) &&
+			(await gone("main", "개를 선택했습니다")),
+	);
+
+	const movedIds = await trashAll(
+		[
+			["일괄 이동 하나", "보관함"],
+			["일괄 이동 둘", undefined],
+			["일괄 영구 삭제", undefined],
+		],
+		"일괄 이동 확인용 삭제",
+	);
+	await checkEntry("일괄 이동 하나");
+	await checkEntry("일괄 이동 둘");
+	await clickBulk("복원");
+	await page.waitForSelector("[role=dialog]");
+	await clickText("[role=dialog] li button", "연구");
+	const movedFolders = async () =>
+		(await libraryNow()).workbooks.filter((w) => movedIds.includes(w.id)).map((w) => w.folder);
+	check(
+		"checked entries restored into a chosen folder all land in it",
+		(await gone("main li", "일괄 이동 하나")) &&
+			(await gone("main li", "일괄 이동 둘")) &&
+			JSON.stringify(await movedFolders()) === '["연구","연구"]',
+		JSON.stringify(await movedFolders()),
+	);
+
+	await page.click(SELECT_ALL);
+	await has("main", "2개를 선택했습니다.");
+	await clickBulk("영구 삭제");
+	check(
+		"delete forever of the checked entries asks once, with the count, and says it cannot be undone",
+		(await has("[role=alertdialog]", "워크북 2개를 영구 삭제할까요?")) &&
+			(await has("[role=alertdialog]", "되돌릴 수 없습니다")),
+	);
+	await clickText("[role=alertdialog] button", "영구 삭제");
+	check(
+		"delete forever of all checked entries empties the trash and removes the selection bar",
+		(await has("main", "휴지통이 비어 있습니다")) &&
+			(await gone("main", "개를 선택했습니다")) &&
+			(await inTrash()).length === 0,
+	);
+
+	// The tree of the home page: checked workbooks and folders go to the trash in one go, and a
+	// checked folder takes what is inside it.
+	await makeWorkbook("트리 일괄 하나");
+	await makeWorkbook("일괄 폴더 하나", "일괄 폴더");
+	await makeWorkbook("일괄 폴더 둘", "일괄 폴더/안쪽");
+	await page.click('main a[href="/"]');
+	const checkItem = (label) =>
+		page.click(`main li input[aria-label="${label.replaceAll('"', '\\"')}"]`);
+	await page.waitForSelector('main input[aria-label="\\"트리 일괄 하나\\" 워크북 선택"]');
+	await checkItem('"트리 일괄 하나" 워크북 선택');
+	await checkItem('"일괄 폴더" 폴더 선택');
+	check("two checked items in the tree show the count", await has("main", "2개를 선택했습니다."));
+	await clickBulk("삭제");
+	check(
+		"the delete confirmation of the tree counts the workbooks inside the checked folder",
+		(await has("[role=alertdialog]", "선택한 항목 2개를 삭제할까요?")) &&
+			(await has("[role=alertdialog]", "워크북 3개가 휴지통으로 이동합니다")),
+	);
+	await clickText("[role=alertdialog] button", "삭제");
+	const treeTrash = async () =>
+		JSON.stringify((await inTrash()).map((entry) => `${entry.title}:${entry.folder}`).sort());
+	check(
+		"checked items leave the tree and the selection, and the trash has each workbook with its folder",
+		(await gone("main a", "트리 일괄 하나")) &&
+			(await gone("main button[aria-expanded]", "일괄 폴더")) &&
+			(await gone("main", "개를 선택했습니다")) &&
+			(await treeTrash()) ===
+				'["일괄 폴더 둘:일괄 폴더/안쪽","일괄 폴더 하나:일괄 폴더","트리 일괄 하나:"]',
+		await treeTrash(),
+	);
+
+	await makeWorkbook("한 번 세는 워크북", "한 번 세는 폴더");
+	await has("main button[aria-expanded]", "한 번 세는 폴더");
+	await clickText("main button[aria-expanded=false]", "한 번 세는 폴더");
+	await page.waitForSelector('main input[aria-label="\\"한 번 세는 워크북\\" 워크북 선택"]');
+	await checkItem('"한 번 세는 폴더" 폴더 선택');
+	await checkItem('"한 번 세는 워크북" 워크북 선택');
+	await clickBulk("삭제");
+	check(
+		"a workbook checked with its folder counts once in the confirmation",
+		(await has("[role=alertdialog]", "선택한 항목 2개를 삭제할까요?")) &&
+			(await has("[role=alertdialog]", "워크북 1개가 휴지통으로 이동합니다")),
+	);
+	await clickText("[role=alertdialog] button", "삭제");
+	check(
+		"the folder and the workbook in it go to the trash without a failure",
+		(await gone("main button[aria-expanded]", "한 번 세는 폴더")) &&
+			(await inTrash()).length === 4 &&
+			(await page.$$eval("[role=status]", (toasts) => toasts.every((t) => t.textContent === ""))),
+	);
+
+	await call("write_rows", {
+		workbook: keptId,
+		sheet: "목록",
+		reason: "잘못 추가한 행",
+		rows: [{ cells: { 이름: "지울 행" } }],
+	});
+	const restoredRev = await call("restore_version", {
+		workbook: keptId,
+		rev: 2,
+		reason: "잘못 추가한 행을 되돌림",
+	});
+	await page.goto(`${base}/w/${encodeURIComponent(keptId)}`);
+	check(
+		"a restore_version over MCP is the newest timeline entry, marked as a restore, with its reason",
+		restoredRev === "rev 4" &&
+			(await has("aside ol > li:first-child", "잘못 추가한 행을 되돌림")) &&
+			(await has("aside ol > li:first-child", "복원")) &&
+			(await gone(".rdg-row", "지울 행")),
+		restoredRev,
+	);
+	check(
+		"the tree in the sidebar of a workbook page has no checkboxes",
+		(await has("nav a", "원래 폴더로 복원")) && (await page.$("nav input[type=checkbox]")) === null,
+	);
+
+	const xlsxUrl = await call("export_workbook", { workbook: keptId, format: "xlsx" });
+	const xlsxFile = await fetch(xlsxUrl);
+	const csvUrl = await call("export_workbook", { workbook: keptId, format: "csv", sheet: "목록" });
+	const csvText = await fetch(csvUrl).then((r) => r.text());
+	check(
+		"export_workbook returns URLs of this server that download the XLSX and the CSV",
+		xlsxUrl.startsWith(`${base}/api/`) &&
+			xlsxFile.status === 200 &&
+			(xlsxFile.headers.get("content-type") ?? "").includes("spreadsheetml") &&
+			csvText.includes("남길 행"),
+		`${xlsxUrl} ${xlsxFile.status}`,
+	);
 
 	await page.setViewport({ width: 1000, height: 800 });
 	await sleep(400);

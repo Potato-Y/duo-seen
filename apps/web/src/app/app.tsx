@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LibraryPage } from "../features/library/index.ts";
+import { LibraryPage, TrashPage } from "../features/library/index.ts";
 import { SettingsPage } from "../features/settings/index.ts";
 import { getSession } from "../shared/api.ts";
 import { m } from "../shared/messages.ts";
@@ -46,6 +46,7 @@ export function App() {
 			{route.page === "list" && <LibraryPage />}
 			{route.page === "workbook" && <WorkbookShell id={route.id} row={route.row} />}
 			{route.page === "settings" && <SettingsPage />}
+			{route.page === "trash" && <TrashPage />}
 			{route.page === "missing" && (
 				<main className="mx-auto max-w-xl px-6 py-10">
 					<p className="font-medium text-neutral-900">{m.workbookMissing}</p>

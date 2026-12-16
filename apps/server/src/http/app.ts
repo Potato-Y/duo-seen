@@ -49,15 +49,20 @@ const STATUS = {
 } as const satisfies Record<ErrorCode, number>;
 
 // The service checks the title and the inputs, for MCP as well. Routes check only the envelope.
-const CreateBody = z.object({ title: z.string(), folder: z.string().optional() });
+const CreateBody = z.object({
+	title: z.string(),
+	folder: z.string().optional(),
+	sheets: z
+		.array(z.object({ name: z.string(), columns: z.array(z.unknown()).optional() }))
+		.optional(),
+});
 const MoveWorkbookBody = z.object({ folder: z.string() });
 const FolderBody = z.object({ path: z.string() });
 const MoveFolderBody = z.object({ from: z.string(), to: z.string() });
-const ChangesBody = z.object({
-	inputs: z.array(z.unknown()),
-	reason: z.string().max(MAX_REASON_LENGTH).nullable().optional(),
-});
-const RestoreBody = z.object({ rev: z.int().positive() });
+const RestoreTrashBody = z.object({ folder: z.string().optional() });
+const Reason = z.string().max(MAX_REASON_LENGTH).nullable().optional();
+const ChangesBody = z.object({ inputs: z.array(z.unknown()), reason: Reason });
+const RestoreBody = z.object({ rev: z.int().positive(), reason: Reason });
 const ChangesQuery = z.object({
 	before: z.coerce.number().int().positive().optional(),
 	limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -176,8 +181,8 @@ export function createApp(options: AppOptions): Hono {
 	);
 	app.get("/api/workbooks", async (c) => c.json(await service.listWorkbooks(OWNER)));
 	app.post("/api/workbooks", async (c) => {
-		const { title, folder } = await body(c, CreateBody);
-		return c.json(await service.createWorkbook(OWNER, { title, folder }), 201);
+		const { title, folder, sheets } = await body(c, CreateBody);
+		return c.json(await service.createWorkbook(OWNER, { title, folder, sheets }), 201);
 	});
 	app.post("/api/workbooks/:id/move", async (c) => {
 		const { folder } = await body(c, MoveWorkbookBody);
@@ -194,6 +199,15 @@ export function createApp(options: AppOptions): Hono {
 	app.post("/api/folders/delete", async (c) => {
 		const { path } = await body(c, FolderBody);
 		await service.deleteFolder(OWNER, path);
+		return c.body(null, 204);
+	});
+	app.get("/api/trash", async (c) => c.json(await service.listTrash(OWNER)));
+	app.post("/api/trash/:id/restore", async (c) => {
+		const { folder } = await body(c, RestoreTrashBody);
+		return c.json({ folder: await service.restoreFromTrash(OWNER, workbookId(c), folder) });
+	});
+	app.delete("/api/trash/:id", async (c) => {
+		await service.purgeWorkbook(OWNER, workbookId(c));
 		return c.body(null, 204);
 	});
 	app.get("/api/events", (c) =>
@@ -216,8 +230,8 @@ export function createApp(options: AppOptions): Hono {
 		return c.json(await service.getChanges(OWNER, workbookId(c), query));
 	});
 	app.post("/api/workbooks/:id/restore", async (c) => {
-		const { rev } = await body(c, RestoreBody);
-		return c.json({ change: await service.restore(OWNER, workbookId(c), rev) });
+		const { rev, reason } = await body(c, RestoreBody);
+		return c.json({ change: await service.restore(OWNER, workbookId(c), rev, reason) });
 	});
 	app.get("/api/workbooks/:id/events", async (c) => {
 		const { since } = parse(EventsQuery, c.req.query());

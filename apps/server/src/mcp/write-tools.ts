@@ -1,7 +1,14 @@
-import { COLUMN_TYPES, notFound, type OpInput, type Sheet, type Workbook } from "@duo-seen/core";
+import {
+	COLUMN_TYPES,
+	DomainError,
+	notFound,
+	type OpInput,
+	type Sheet,
+	type Workbook,
+} from "@duo-seen/core";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
-import { type Caller, DEFAULT_SHEET, type WorkbookService } from "../service/workbook-service.ts";
+import type { Caller, WorkbookService } from "../service/workbook-service.ts";
 import {
 	cellsOf,
 	columnOf,
@@ -72,6 +79,67 @@ const Action = z.discriminatedUnion("action", [
 	}),
 ]);
 type Action = z.infer<typeof Action>;
+
+const Folder = z
+	.string()
+	.describe('A folder path such as research/batteries. "" is the top level.');
+
+const LibraryAction = z.discriminatedUnion("action", [
+	z.object({ action: z.literal("move_workbook"), workbook: z.string(), folder: Folder }),
+	z.object({ action: z.literal("delete_workbook"), workbook: z.string() }),
+	z.object({
+		action: z.literal("restore_workbook"),
+		workbook: z.string(),
+		folder: Folder.optional().describe("Default: the folder it was in."),
+	}),
+	z.object({ action: z.literal("create_folder"), path: Folder }),
+	z.object({
+		action: z.literal("move_folder"),
+		from: Folder,
+		to: Folder.describe("The whole new path. A rename changes only the last name."),
+	}),
+	z.object({ action: z.literal("delete_folder"), path: Folder }),
+]);
+type LibraryAction = z.infer<typeof LibraryAction>;
+
+/** Runs one action of `edit_library` and returns its line of the result. */
+async function runLibraryAction(
+	service: WorkbookService,
+	caller: Caller,
+	action: LibraryAction,
+	reason: string,
+): Promise<string> {
+	switch (action.action) {
+		case "move_workbook": {
+			const id = workbookIdOf(action.workbook);
+			return `moved ${id} to /${await service.moveWorkbook(caller, id, action.folder, reason)}`;
+		}
+		case "delete_workbook": {
+			const id = workbookIdOf(action.workbook);
+			await service.deleteWorkbook(caller, id, reason);
+			return `moved ${id} to the trash`;
+		}
+		case "restore_workbook": {
+			const id = workbookIdOf(action.workbook);
+			const folder = await service.restoreFromTrash(caller, id, action.folder, reason);
+			return `restored ${id} from the trash to /${folder}`;
+		}
+		case "create_folder":
+			return `created /${await service.createFolder(caller, action.path, reason)}`;
+		case "move_folder": {
+			const to = await service.moveFolder(caller, action.from, action.to, reason);
+			return `moved /${action.from} to /${to}`;
+		}
+		case "delete_folder": {
+			const count = await service.deleteFolder(caller, action.path, reason);
+			return `deleted /${action.path}, ${count} workbook${count === 1 ? "" : "s"} moved to the trash`;
+		}
+		default: {
+			const unknown: never = action;
+			return unknown;
+		}
+	}
+}
 
 /** Defined only when present, for `exactOptionalPropertyTypes`. */
 function given<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
@@ -225,21 +293,11 @@ export function registerWriteTools(
 		},
 		(args, ctx) =>
 			textResult(async () => {
-				const sheets = args.sheets?.map(
-					(sheet): OpInput => ({
-						op: "sheet.add",
-						name: sheet.name,
-						...given("columns", sheet.columns),
-					}),
-				);
-				const inputs: OpInput[] = [
-					...(args.info === undefined ? [] : [{ op: "workbook.update" as const, info: args.info }]),
-					...(sheets === undefined || sheets.length === 0 ? [DEFAULT_SHEET] : sheets),
-				];
 				const state = await service.createWorkbook(caller(ctx), {
 					title: args.title,
 					folder: args.folder,
-					inputs,
+					info: args.info,
+					sheets: args.sheets,
 					reason: args.reason,
 				});
 				const lines = state.sheets.map(
@@ -334,6 +392,50 @@ export function registerWriteTools(
 					(ref): OpInput => ({ op: "row.delete", sheetId: sheet.id, rowId: rowIdOf(sheet, ref) }),
 				);
 				return writeResult(await service.write(caller(ctx), id, inputs, args.reason));
+			}),
+	);
+
+	server.registerTool(
+		"edit_library",
+		{
+			description:
+				"Organize the library, in order: move_workbook, delete_workbook (to the trash), restore_workbook (from the trash), create_folder, move_folder (also renames), delete_folder (its workbooks go to the trash). Nothing is deleted for good. Stops at the first failure and says which actions ran. Returns one line per action.",
+			inputSchema: z.object({ actions: z.array(LibraryAction).min(1), reason: Reason }),
+			annotations: { destructiveHint: true },
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const done: string[] = [];
+				for (const [index, action] of args.actions.entries()) {
+					try {
+						done.push(await runLibraryAction(service, caller(ctx), action, args.reason));
+					} catch (error) {
+						if (!(error instanceof DomainError)) throw error;
+						// Each action moves directories on its own, so the ones before stay done (ADR 0017).
+						const rest = args.actions.length - index - 1;
+						const lines = [
+							...done,
+							`stopped at action ${index + 1} (${action.action}): ${error.message}`,
+							...(rest === 0 ? [] : [`${rest} later action${rest === 1 ? "" : "s"} did not run`]),
+						];
+						throw new DomainError(error.code, lines.join("\n"));
+					}
+				}
+				return done.join("\n");
+			}),
+	);
+
+	server.registerTool(
+		"restore_version",
+		{
+			description:
+				"Bring a workbook back to how it was right after an earlier rev, as one new change. Find the rev with get_changes. The person sees your reason in the timeline. Returns the new rev.",
+			inputSchema: z.object({ workbook: z.string(), rev: z.int().min(1), reason: Reason }),
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const id = workbookIdOf(args.workbook);
+				return writeResult(await service.restore(caller(ctx), id, args.rev, args.reason));
 			}),
 	);
 

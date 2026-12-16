@@ -46,6 +46,19 @@ export type Library = z.infer<typeof LibrarySchema>;
 
 const FolderResultSchema = z.object({ path: z.string() });
 
+const TrashEntrySchema = z.object({
+	id: WorkbookIdSchema,
+	title: z.string(),
+	/** The folder it was in. */
+	folder: z.string(),
+	deletedAt: z.string(),
+	/** `null` for an entry from before trash records. */
+	actor: ActorSchema.nullable(),
+	reason: z.string().nullable(),
+});
+/** A workbook in the trash, as `GET /api/trash` returns it. */
+export type TrashEntry = z.infer<typeof TrashEntrySchema>;
+
 const ChangeResultSchema = z.object({ change: ChangeSchema.nullable() });
 // `web` is missing in the answer of a server from before the build check.
 const SessionSchema = z.object({ actor: ActorSchema, web: z.string().nullable().optional() });
@@ -100,8 +113,12 @@ async function workbook(response: Promise<Response>): Promise<Workbook> {
 	return (await response).json();
 }
 
+/** The first sheet and its column are named in the page language (ADR 0018). */
 export function createWorkbook(title: string, folder?: string): Promise<Workbook> {
-	const body = folder === undefined ? { title } : { title, folder };
+	const sheets = [
+		{ name: m.defaultSheetName(1), columns: [{ name: m.defaultColumnName, type: "text" }] },
+	];
+	const body = folder === undefined ? { title, sheets } : { title, folder, sheets };
 	return workbook(request("/api/workbooks", { method: "POST", body }));
 }
 
@@ -120,6 +137,21 @@ export async function moveFolder(from: string, to: string): Promise<void> {
 
 export async function deleteFolder(path: string): Promise<void> {
 	await request("/api/folders/delete", { method: "POST", body: { path } });
+}
+
+/** Newest first. */
+export function listTrash(): Promise<TrashEntry[]> {
+	return parsed("/api/trash", z.array(TrashEntrySchema));
+}
+
+/** Moves a workbook out of the trash into `folder`, or into the folder it was in. */
+export async function restoreFromTrash(id: WorkbookId, folder?: string): Promise<void> {
+	const body = folder === undefined ? {} : { folder };
+	await request(`/api/trash/${encodeURIComponent(id)}/restore`, { method: "POST", body });
+}
+
+export async function deleteForever(id: WorkbookId): Promise<void> {
+	await request(`/api/trash/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function getWorkbook(id: WorkbookId): Promise<Workbook> {

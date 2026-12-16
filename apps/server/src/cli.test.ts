@@ -98,6 +98,19 @@ async function addRow(server: Server, id: string, name: string): Promise<void> {
 	expect(response.status).toBe(200);
 }
 
+type TrashEntry = {
+	id: string;
+	title: string;
+	folder: string;
+	deletedAt: string;
+	actor: { kind: string; name: string } | null;
+	reason: string | null;
+};
+
+async function trashOf(server: Server): Promise<TrashEntry[]> {
+	return (await api(server, "/api/trash")).json() as Promise<TrashEntry[]>;
+}
+
 async function connectMcp(server: Server): Promise<Client> {
 	const client = new Client({ name: "vitest", version: "1.0.0" });
 	await client.connect(
@@ -276,6 +289,32 @@ describe("HTTP and MCP", () => {
 		await client.close();
 	});
 
+	it("creates a workbook over HTTP with the sheets it is given, as create_workbook does", async () => {
+		const server = await start();
+		const shape = async (body: unknown) => {
+			const response = await api(server, "/api/workbooks", body);
+			expect(response.status).toBe(201);
+			// A cast is allowed in a test: the route returns a Workbook.
+			const { rev, sheets } = (await response.json()) as Workbook;
+			return { rev, sheets: sheets.map((s) => [s.name, ...s.columns.map((c) => c.name)]) };
+		};
+		const sheets = [{ name: "시트 1", columns: [{ name: "이름", type: "text" }] }];
+		expect(await shape({ title: "한국어", sheets })).toEqual({
+			rev: 1,
+			sheets: [["시트 1", "이름"]],
+		});
+		expect(await shape({ title: "Default" })).toEqual({ rev: 1, sheets: [["Sheet 1", "Name"]] });
+		expect(await shape({ title: "Empty", sheets: [] })).toEqual({
+			rev: 1,
+			sheets: [["Sheet 1", "Name"]],
+		});
+		const wrong = await api(server, "/api/workbooks", {
+			title: "Wrong",
+			sheets: [{ name: "A", columns: [{ name: "B", type: "money" }] }],
+		});
+		expect(wrong.status).toBe(400);
+	});
+
 	it("answers 403 to a request with a foreign Origin", async () => {
 		const server = await start();
 		for (const path of ["/api/workbooks", "/mcp", "/"]) {
@@ -406,6 +445,43 @@ describe("timeline rules", () => {
 
 		expect((await api(server, `/api/workbooks/${id}/restore`, { rev: 2 })).status).toBe(409);
 		expect((await api(server, `/api/workbooks/${id}/restore`, { rev: 99 })).status).toBe(404);
+	});
+
+	it("keeps the reason of a restore in its change, which replays after a restart", async () => {
+		const first = await start();
+		const id = await createWorkbook(first);
+		await addRow(first, id, "kept");
+		const client = await connectMcp(first);
+		const call = (args: Record<string, unknown>) =>
+			client.callTool({ name: "restore_version", arguments: { workbook: id, ...args } });
+		const silent = await call({ rev: 1, reason: " " });
+		expect(silent.isError).toBe(true);
+		expect(textOf(await call({ rev: 1, reason: "Undo the test row" }))).toBe("rev 3");
+		await client.close();
+		const person = await api(first, `/api/workbooks/${id}/restore`, { rev: 2 });
+		expect(await person.json()).toMatchObject({ change: { rev: 4, restore: 2, reason: null } });
+		const before = await getWorkbook(first, id);
+		await stop(first);
+
+		const second = await start();
+		expect(await getWorkbook(second, id)).toEqual(before);
+		const changes = (await (await api(second, `/api/workbooks/${id}/changes`)).json()) as {
+			rev: number;
+			reason: string | null;
+			restore?: number;
+		}[];
+		expect(changes.slice(0, 2)).toMatchObject([
+			{ rev: 4, restore: 2, reason: null },
+			{ rev: 3, restore: 1, reason: "Undo the test row", actor: { kind: "agent" } },
+		]);
+		const agent = await connectMcp(second);
+		const listed = textOf(
+			await agent.callTool({ name: "get_changes", arguments: { workbook: id, since_rev: 2 } }),
+		);
+		expect(listed.split("\n")[0]).toMatch(
+			/^rev 3 \| \S+ \| agent test-agent \| Undo the test row \| Restored revision 1$/,
+		);
+		await agent.close();
 	});
 });
 
@@ -974,10 +1050,11 @@ describe("folders", () => {
 		expect((await api(server, "/api/folders/move", taken)).status).toBe(409);
 
 		expect((await api(server, "/api/folders/delete", { path: "study/notes" })).status).toBe(204);
-		const full = await api(server, "/api/folders/delete", { path: "study" });
-		expect(full.status).toBe(409);
-		expect(await readdir(disk())).toEqual(["study"]);
 		expect(await readdir(disk("study"))).toEqual(["batteries"]);
+		// A folder goes with the folders inside it.
+		expect((await api(server, "/api/folders/delete", { path: "study" })).status).toBe(204);
+		expect(await readdir(disk())).toEqual([]);
+		expect((await api(server, "/api/folders/delete", { path: "study" })).status).toBe(404);
 	});
 
 	it("move a workbook with its id and content, and its next write lands in the moved log", async () => {
@@ -1040,13 +1117,44 @@ describe("folders", () => {
 		expect(await readdir(disk("b"))).toEqual([]);
 	});
 
-	it("refuse to delete a folder that holds a workbook, and delete nothing", async () => {
+	it("move every workbook of a deleted folder to the trash, and restore them to the same folders", async () => {
+		const server = await start();
+		const outer = await createIn(server, "keep", "Outer");
+		const inner = await createIn(server, "keep/deep/er", "Inner");
+		const other = await createIn(server, "other", "Other");
+		await addRow(server, inner, "kept row");
+		const before = await getWorkbook(server, inner);
+
+		const response = await api(server, "/api/folders/delete", { path: "keep" });
+		expect(response.status).toBe(204);
+		expect(existsSync(disk("keep"))).toBe(false);
+		expect((await library(server)).workbooks).toMatchObject([{ id: other }]);
+		const trash = await trashOf(server);
+		expect(trash.map((entry) => [entry.id, entry.title, entry.folder]).sort()).toEqual(
+			[
+				[outer, "Outer", "keep"],
+				[inner, "Inner", "keep/deep/er"],
+			].sort(),
+		);
+
+		for (const id of [outer, inner]) {
+			expect((await api(server, `/api/trash/${id}/restore`, {})).status).toBe(200);
+		}
+		expect(existsSync(disk("keep", outer, "changes.jsonl"))).toBe(true);
+		expect(existsSync(disk("keep", "deep", "er", inner, "changes.jsonl"))).toBe(true);
+		expect(await getWorkbook(server, inner)).toEqual(before);
+		expect(await trashOf(server)).toEqual([]);
+	});
+
+	it("refuse to delete a folder that holds a file of a person, and move nothing", async () => {
 		const server = await start();
 		const id = await createIn(server, "keep");
+		await mkdir(disk("keep", "notes"));
+		await writeFile(disk("keep", "notes", "todo.txt"), "x");
 		const response = await api(server, "/api/folders/delete", { path: "keep" });
 		expect(response.status).toBe(409);
 		expect(existsSync(disk("keep", id, "changes.jsonl"))).toBe(true);
-		expect((await getWorkbook(server, id)).rev).toBe(1);
+		expect(await trashOf(server)).toEqual([]);
 	});
 
 	it("delete a folder that holds only a file from the operating system", async () => {
@@ -1226,6 +1334,281 @@ describe("folders", () => {
 			arguments: { title: "x", folder: "../out", reason: "Try a bad folder" },
 		});
 		expect(bad.isError).toBe(true);
+		await client.close();
+	});
+});
+
+describe("trash", () => {
+	const disk = (...names: string[]) => join(dataDir, "workbooks", ...names);
+	const trashDir = (...names: string[]) => join(dataDir, "trash", ...names);
+	const remove = (server: Server, path: string) =>
+		fetch(`${server.base}${path}`, { method: "DELETE" });
+
+	async function createIn(server: Server, folder: string, title: string): Promise<string> {
+		const response = await api(server, "/api/workbooks", { title, folder });
+		expect(response.status).toBe(201);
+		return ((await response.json()) as Workbook).id;
+	}
+
+	it("keeps a deleted workbook with its record, and restores it to its folder with its id and rows", async () => {
+		const server = await start();
+		const id = await createIn(server, "research/batteries", "Cells");
+		await addRow(server, id, "Samsung SDI");
+		const before = await getWorkbook(server, id);
+
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(204);
+		expect(existsSync(disk("research", "batteries", id))).toBe(false);
+		const names = await readdir(trashDir());
+		const name = names.find((entry) => !entry.endsWith(".json")) ?? "";
+		expect(name).toMatch(new RegExp(`^${id}-\\d{8}T\\d{9}Z$`));
+		expect(names.sort()).toEqual([name, `${name}.json`].sort());
+		expect(existsSync(trashDir(name, "changes.jsonl"))).toBe(true);
+		const record = JSON.parse(await readFile(trashDir(`${name}.json`), "utf8"));
+		expect(record).toEqual({
+			id,
+			title: "Cells",
+			folder: "research/batteries",
+			deletedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+			actor: { kind: "user", name: "owner" },
+			reason: null,
+		});
+		expect(await trashOf(server)).toEqual([record]);
+		expect((await api(server, `/api/workbooks/${id}`)).status).toBe(404);
+
+		// The folder that held it is gone too, and the restore makes it again.
+		expect((await api(server, "/api/folders/delete", { path: "research" })).status).toBe(204);
+		const restored = await api(server, `/api/trash/${id}/restore`, {});
+		expect(await restored.json()).toEqual({ folder: "research/batteries" });
+		expect(existsSync(disk("research", "batteries", id, "changes.jsonl"))).toBe(true);
+		expect(await getWorkbook(server, id)).toEqual(before);
+		expect(await readdir(trashDir())).toEqual([]);
+		expect(await trashOf(server)).toEqual([]);
+		await addRow(server, id, "after the restore");
+		expect((await getWorkbook(server, id)).rev).toBe(3);
+	});
+
+	it("restores into a chosen folder, created when missing, and refuses a place that is taken", async () => {
+		const server = await start();
+		const id = await createIn(server, "inbox", "Memo");
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(204);
+		const restored = await api(server, `/api/trash/${id}/restore`, { folder: "archive/2026" });
+		expect(await restored.json()).toEqual({ folder: "archive/2026" });
+		expect(existsSync(disk("archive", "2026", id, "changes.jsonl"))).toBe(true);
+		expect((await api(server, `/api/trash/${id}/restore`, {})).status).toBe(404);
+
+		// A folder by the name of the workbook id takes its place in the folder it was in.
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(204);
+		expect((await api(server, "/api/folders", { path: `archive/2026/${id}` })).status).toBe(201);
+		expect((await api(server, `/api/trash/${id}/restore`, {})).status).toBe(409);
+		expect(await trashOf(server)).toMatchObject([{ id }]);
+	});
+
+	it("lists an entry from before trash records, the newest of two with one id, and restores it to the top level", async () => {
+		const server = await start();
+		const id = await createIn(server, "old", "From an older version");
+		await addRow(server, id, "row");
+		await mkdir(trashDir(), { recursive: true });
+		await cp(disk("old", id), trashDir(`${id}-20261201T000000000Z`), { recursive: true });
+		await cp(disk("old", id), trashDir(`${id}-20261203T040506007Z`), { recursive: true });
+
+		expect(await trashOf(server)).toEqual([
+			{
+				id,
+				title: "From an older version",
+				folder: "",
+				deletedAt: "2026-12-03T04:05:06.007Z",
+				actor: null,
+				reason: null,
+			},
+		]);
+		// An id is in the trash at most once.
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(409);
+		expect(existsSync(disk("old", id, "changes.jsonl"))).toBe(true);
+
+		await rm(disk("old", id), { recursive: true });
+		expect(await (await api(server, `/api/trash/${id}/restore`, {})).json()).toEqual({
+			folder: "",
+		});
+		expect((await getWorkbook(server, id)).rev).toBe(2);
+		expect(await readdir(trashDir())).toEqual([`${id}-20261201T000000000Z`]);
+		expect(await trashOf(server)).toMatchObject([{ deletedAt: "2026-12-01T00:00:00.000Z" }]);
+	});
+
+	it("deletes a workbook in the trash for good, and tells the pages", async () => {
+		const server = await start();
+		const id = await createIn(server, "", "Gone");
+		expect((await remove(server, `/api/workbooks/${id}`)).status).toBe(204);
+		const events = await fetch(`${server.base}/api/events`);
+		expect((await remove(server, `/api/trash/${id}`)).status).toBe(204);
+		expect(await readdir(trashDir())).toEqual([]);
+		expect(await trashOf(server)).toEqual([]);
+		expect((await remove(server, `/api/trash/${id}`)).status).toBe(404);
+		expect((await api(server, `/api/trash/${id}/restore`, {})).status).toBe(404);
+
+		const reader = events.body?.getReader();
+		if (reader === undefined) throw new Error("The event stream has no body.");
+		let text = "";
+		while (!text.includes("event: library")) {
+			const chunk = await reader.read();
+			if (chunk.done) break;
+			text += new TextDecoder().decode(chunk.value);
+		}
+		await reader.cancel();
+		expect(text).toContain("event: library\ndata: {}\n\n");
+	});
+});
+
+describe("the library over MCP", () => {
+	const disk = (...names: string[]) => join(dataDir, "workbooks", ...names);
+
+	async function tool(client: Client, name: string, args: Record<string, unknown>) {
+		const result = await client.callTool({ name, arguments: args });
+		return { text: textOf(result), isError: result.isError === true };
+	}
+
+	it("move, delete, and restore workbooks and create, rename, and delete folders with edit_library", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const edit = (actions: unknown[], reason = "Sort the research") =>
+			tool(client, "edit_library", { actions, reason });
+
+		const first = await edit([
+			{ action: "create_folder", path: "inbox" },
+			{ action: "move_workbook", workbook: id, folder: "inbox" },
+			{ action: "move_folder", from: "inbox", to: "archive" },
+			{ action: "delete_workbook", workbook: id },
+		]);
+		expect(first).toEqual({
+			isError: false,
+			text: [
+				"created /inbox",
+				`moved ${id} to /inbox`,
+				"moved /inbox to /archive",
+				`moved ${id} to the trash`,
+			].join("\n"),
+		});
+		const trash = await tool(client, "list_workbooks", { trash: true });
+		expect(trash.text).toMatch(
+			new RegExp(
+				`^${id} \\| Competitors \\| from /archive \\| deleted \\S+ \\| by agent test-agent \\| Sort the research$`,
+			),
+		);
+		expect((await tool(client, "list_workbooks", { trash: true, folder: "other" })).text).toBe(
+			"The trash holds no workbooks from /other.",
+		);
+
+		const second = await edit([
+			{ action: "restore_workbook", workbook: id, folder: "kept/2026" },
+			{ action: "delete_folder", path: "archive" },
+			{ action: "delete_folder", path: "kept" },
+		]);
+		expect(second.text).toBe(
+			[
+				`restored ${id} from the trash to /kept/2026`,
+				"deleted /archive, 0 workbooks moved to the trash",
+				"deleted /kept, 1 workbook moved to the trash",
+			].join("\n"),
+		);
+		expect(await trashOf(server)).toMatchObject([
+			{ id, folder: "kept/2026", actor: { kind: "agent" }, reason: "Sort the research" },
+		]);
+		expect(await readdir(disk())).toEqual([]);
+		await client.close();
+	});
+
+	it("stop edit_library at the first failure, say which actions ran, and never delete for good", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const failed = await tool(client, "edit_library", {
+			actions: [
+				{ action: "create_folder", path: "a" },
+				{ action: "move_workbook", workbook: "nosuchbook", folder: "a" },
+				{ action: "create_folder", path: "b" },
+				{ action: "create_folder", path: "c" },
+			],
+			reason: "Sort",
+		});
+		expect(failed.isError).toBe(true);
+		const lines = failed.text.split("\n");
+		expect(lines[0]).toBe("created /a");
+		expect(lines[1]).toMatch(
+			/^stopped at action 2 \(move_workbook\): Unknown workbook "nosuchbook"/,
+		);
+		expect(lines[2]).toBe("2 later actions did not run");
+		expect(await readdir(disk())).toEqual(["a", id].sort());
+
+		const silent = await tool(client, "edit_library", {
+			actions: [{ action: "delete_workbook", workbook: id }],
+			reason: " ",
+		});
+		expect(silent.isError).toBe(true);
+		expect(existsSync(disk(id, "changes.jsonl"))).toBe(true);
+
+		await tool(client, "edit_library", {
+			actions: [{ action: "delete_workbook", workbook: id }],
+			reason: "Try to delete for good next",
+		});
+		const purge = await tool(client, "edit_library", {
+			actions: [{ action: "purge_workbook", workbook: id }],
+			reason: "Delete it for good",
+		});
+		expect(purge.isError).toBe(true);
+		expect(await trashOf(server)).toMatchObject([{ id }]);
+		await client.close();
+	});
+
+	it("give export_workbook a URL of this server that downloads the file", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		await addRow(server, id, "Samsung SDI");
+		const client = await connectMcp(server);
+		const exportUrl = async (args: Record<string, unknown>) =>
+			tool(client, "export_workbook", { workbook: id, ...args });
+
+		const xlsx = await exportUrl({ format: "xlsx" });
+		expect(xlsx.text).toBe(`${server.base}/api/workbooks/${id}/export.xlsx`);
+		const file = await fetch(xlsx.text);
+		expect(file.status).toBe(200);
+		expect(
+			Buffer.from(await file.arrayBuffer())
+				.subarray(0, 2)
+				.toString(),
+		).toBe("PK");
+
+		expect((await exportUrl({ format: "csv" })).isError).toBe(true);
+		const csv = await exportUrl({ format: "csv", sheet: "Sheet 1" });
+		expect(csv.text).toBe(`${server.base}/api/workbooks/${id}/sheets/s1/export.csv`);
+		expect(await (await fetch(csv.text)).text()).toContain("Samsung SDI");
+		const zip = await exportUrl({ format: "html_zip", lang: "ko" });
+		expect(zip.text).toBe(`${server.base}/api/workbooks/${id}/export-html.zip?lang=ko`);
+		expect((await exportUrl({ format: "html", sheet: "Nope" })).isError).toBe(true);
+		await client.close();
+	});
+
+	it("tell an agent to send the token with an export URL when the server requires it", async () => {
+		const server = await start(dataDir, ["--require-token"]);
+		const token = (await readFile(join(dataDir, "token"), "utf8")).trim();
+		const authorization = `Bearer ${token}`;
+		const created = await fetch(`${server.base}/api/workbooks`, {
+			method: "POST",
+			headers: { "content-type": "application/json", authorization },
+			body: JSON.stringify({ title: "Locked" }),
+		});
+		const { id } = (await created.json()) as Workbook;
+		const client = new Client({ name: "vitest", version: "1.0.0" });
+		await client.connect(
+			new StreamableHTTPClientTransport(new URL(`${server.base}/mcp`), {
+				requestInit: { headers: { authorization } },
+			}),
+		);
+		const [url, hint] = (
+			await tool(client, "export_workbook", { workbook: id, format: "xlsx" })
+		).text.split("\n");
+		expect(hint).toContain('"Authorization: Bearer <token>"');
+		expect((await fetch(url ?? "")).status).toBe(401);
+		expect((await fetch(url ?? "", { headers: { authorization } })).status).toBe(200);
 		await client.close();
 	});
 });

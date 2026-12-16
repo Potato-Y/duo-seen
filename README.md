@@ -14,7 +14,9 @@ It runs on your own PC and stores each workbook as plain files, so you can read 
 - An agent must give a reason for every edit. The timeline shows who changed what and why.
 - You can restore the workbook to any earlier revision. A restore is itself an entry in the timeline, so nothing is lost.
 - Workbooks live in folders. A tree on the home page and beside the open workbook lets you move between them. You name and rename a workbook or a folder in a text box right in the tree, and you drag a workbook or a folder onto a folder to move it. The home page searches the tree by name.
-- A new sheet is named `Sheet N` and its first column `Name`. The default names of a new workbook and a new folder are English in every page language too. The tab of a new sheet opens a text box so that you name it right away. A double click on a tab renames the sheet in the same box.
+- A deleted workbook goes to the trash, and so does every workbook in a deleted folder. The **Trash** page at the bottom of the tree shows where each one was, who deleted it, when, and why. You restore it to its folder or to another one, or delete it forever. Only you can delete forever: an agent cannot.
+- An agent can organize the library as you do: move and delete workbooks, restore them from the trash, and create, rename, move, and delete folders. It can also restore an earlier revision with a reason and get the download link of an export.
+- A new sheet, its first column, a new workbook, and a new folder get default names in the page language, such as `Sheet N` and `Name` in English or `시트 N` and `이름` in Korean. The tab of a new sheet opens a text box so that you name it right away. A double click on a tab renames the sheet in the same box.
 - You drag a column header or a sheet tab to change the order. You drag across the row numbers to select rows, then drag the selected rows to move them, or press Delete or Backspace to delete them after a confirm.
 - You drag across cells to select them, then copy and paste as in a spreadsheet: into another sheet, or to and from Excel. The corner of the table selects every cell.
 - A workbook exports to XLSX or CSV, and to HTML with the row bodies: one file, or a zip of small pages that an AI agent can read one at a time.
@@ -124,7 +126,7 @@ Each workbook is a directory under `~/duo-seen/workbooks/`. The folders that you
 | `sheets/*.csv` | One CSV per sheet, with the exact text of every cell. |
 | `bodies/` | One JSON file per row body. |
 
-The server rewrites every file except `changes.jsonl` after each change. Edit those files and the server overwrites your edit. To back up a workbook, copy its folder. A deleted workbook moves to `~/duo-seen/trash/`.
+The server rewrites every file except `changes.jsonl` after each change. Edit those files and the server overwrites your edit. To back up a workbook, copy its folder. A deleted workbook moves unchanged to `~/duo-seen/trash/`, with a small JSON file beside it that records where it was, who deleted it, when, and why. Restore it from the **Trash** page. Delete forever removes it from the disk.
 
 ## Configuration
 

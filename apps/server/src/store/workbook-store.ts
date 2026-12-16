@@ -1,4 +1,5 @@
 import {
+	type Actor,
 	applyChange,
 	type Change,
 	DomainError,
@@ -12,13 +13,18 @@ import {
 import {
 	createWorkbookDir,
 	deleteFolder,
+	folderContents,
 	isWorkbookAt,
 	logFile,
 	makeFolder,
 	moveFolder,
 	moveToTrash,
 	moveWorkbookDir,
+	purgeFromTrash,
+	readTrash,
 	readTree,
+	restoreFromTrash,
+	type TrashEntry,
 	type Tree,
 	workbookDir,
 } from "../storage/data-dir.ts";
@@ -31,6 +37,11 @@ export type LibraryListener = () => void;
 
 /** What a write sees: the current state and every change so far. */
 export type History = { readonly state: Workbook; readonly changes: readonly Change[] };
+
+export type { TrashEntry };
+
+/** Who sent a workbook to the trash and why, for its trash record (ADR 0017). */
+export type Deletion = { readonly actor: Actor; readonly reason: string | null };
 
 /** A draft and the envelope fields that the caller decides. `rev` and `ts` come from the store. */
 export type ChangeDraft = Draft & Pick<Change, "actor" | "reason" | "restore">;
@@ -296,17 +307,40 @@ export class WorkbookStore {
 		return () => this.#libraryListeners.delete(listener);
 	}
 
-	/** Moves the workbook folder to the trash after the writes in its queue. */
-	async delete(id: WorkbookId): Promise<void> {
+	/** Moves the workbook folder to the trash after the writes in its queue, with its record. */
+	async delete(id: WorkbookId, by: Deletion): Promise<void> {
 		const entry = await this.#load(id);
 		const run = entry.tail.then(() =>
 			this.#lock.exclusive(async () => {
-				await moveToTrash(this.#dataDir, await this.#locate(id), id, new Date().toISOString());
+				const folder = await this.#locate(id);
+				const deletedAt = new Date().toISOString();
+				const { title } = entry.state;
+				await moveToTrash(this.#dataDir, [{ id, title, folder, deletedAt, ...by }]);
 				this.#entries.delete(id);
 			}),
 		);
 		entry.tail = run.catch(() => undefined);
 		await run;
+		this.#libraryChanged();
+	}
+
+	listTrash(): Promise<TrashEntry[]> {
+		return this.#lock.shared(() => readTrash(this.#dataDir));
+	}
+
+	/** Moves a workbook out of the trash into `folder`, or into the folder it was in. Returns the folder. */
+	async restoreFromTrash(id: WorkbookId, folder: FolderPath | undefined): Promise<FolderPath> {
+		const to = await this.#lock.exclusive(async () => {
+			const restored = await restoreFromTrash(this.#dataDir, id, folder);
+			this.#folders.set(id, restored);
+			return restored;
+		});
+		this.#libraryChanged();
+		return to;
+	}
+
+	async purge(id: WorkbookId): Promise<void> {
+		await this.#lock.exclusive(() => purgeFromTrash(this.#dataDir, id));
 		this.#libraryChanged();
 	}
 
@@ -335,8 +369,30 @@ export class WorkbookStore {
 		this.#libraryChanged();
 	}
 
-	async deleteFolder(folder: FolderPath): Promise<void> {
-		await this.#lock.exclusive(() => deleteFolder(this.#dataDir, folder));
+	/**
+	 * Moves every workbook in the folder and in the folders inside it to the trash, then deletes
+	 * the folders. Workbooks go first, so a crash loses nothing and a second call finishes the job.
+	 * Returns how many workbooks went to the trash.
+	 */
+	async deleteFolder(folder: FolderPath, by: Deletion): Promise<number> {
+		const count = await this.#lock.exclusive(async () => {
+			const inside = await folderContents(this.#dataDir, folder);
+			const deletedAt = new Date().toISOString();
+			// Every log is read before anything moves, so a damaged one stops the delete at the start.
+			// The tree lock is held, so the log is complete and a workbook in memory cannot be awaited.
+			const records = await Promise.all(
+				[...inside].map(async ([id, at]) => {
+					const changes = await readLog(logFile(workbookDir(this.#dataDir, at, id)));
+					const { title } = replay(id, changes);
+					return { id, title, folder: at, deletedAt, ...by };
+				}),
+			);
+			await moveToTrash(this.#dataDir, records);
+			for (const { id } of records) this.#entries.delete(id);
+			await deleteFolder(this.#dataDir, folder);
+			return records.length;
+		});
 		this.#libraryChanged();
+		return count;
 	}
 }

@@ -4,6 +4,7 @@ import {
 	EN_SUMMARY,
 	estimateTokens,
 	formatCell,
+	invalid,
 	type Row,
 	type Sheet,
 	summarizeChange,
@@ -91,23 +92,67 @@ function selectRows(
 	return rows;
 }
 
+/** Where an export URL points: this server as the agent reached it. */
+export type ExportLinks = { readonly origin: string; readonly tokenRequired: boolean };
+
+/** The lines of a list that is newest first. The cut drops the oldest and counts them. */
+function newestFirst(all: readonly string[], older: string): string {
+	const lines = withinBudget(all, (line) => line, "first");
+	if (lines.length < all.length) lines.push(`and ${all.length - lines.length} ${older}`);
+	return lines.join("\n");
+}
+
+const ExportFormat = z.enum(["xlsx", "csv", "html", "html_zip"]);
+
+/** The HTTP export route of a format, after `/api/workbooks/:id/` (http-api.md). */
+function exportPath(format: z.infer<typeof ExportFormat>, sheetId: string, lang: string): string {
+	switch (format) {
+		case "xlsx":
+			return "export.xlsx";
+		case "csv":
+			return `sheets/${sheetId}/export.csv`;
+		case "html":
+			return `export.html?lang=${lang}`;
+		case "html_zip":
+			return `export-html.zip?lang=${lang}`;
+		default: {
+			const unknown: never = format;
+			return unknown;
+		}
+	}
+}
+
 export function registerReadTools(
 	server: McpServer,
 	service: WorkbookService,
 	caller: (ctx: unknown) => Caller,
+	links: ExportLinks,
 ): void {
 	server.registerTool(
 		"list_workbooks",
 		{
 			description:
-				"List workbooks, newest first: id, title, folder, rev, last update, and sheets with row counts. Pass folder to list only that folder and the folders inside it.",
+				"List workbooks, newest first: id, title, folder, rev, last update, and sheets with row counts. Pass folder to list only that folder and the folders inside it. Pass trash: true to list the trash instead, with the folder each was in and who deleted it, when, and why.",
 			inputSchema: z.object({
 				folder: z.string().optional().describe("A folder path such as research/batteries."),
+				trash: z.boolean().optional().describe("List the workbooks in the trash."),
 			}),
 			annotations: READ_ONLY,
 		},
 		(args, ctx) =>
 			textResult(async () => {
+				const where = args.folder === undefined ? "" : ` from /${args.folder}`;
+				if (args.trash === true) {
+					const entries = await service.listTrash(caller(ctx), args.folder);
+					if (entries.length === 0) return `The trash holds no workbooks${where}.`;
+					const all = entries.map((entry) => {
+						const by = entry.actor === null ? "unknown" : `${entry.actor.kind} ${entry.actor.name}`;
+						const reason =
+							entry.reason === null ? "-" : cut(oneLine(entry.reason), MAX_REASON_CHARS);
+						return `${entry.id} | ${entry.title} | from /${entry.folder} | deleted ${entry.deletedAt} | by ${by} | ${reason}`;
+					});
+					return newestFirst(all, "older entries");
+				}
 				const { workbooks } = await service.listWorkbooks(caller(ctx), args.folder);
 				if (workbooks.length === 0) {
 					return args.folder === undefined
@@ -118,11 +163,35 @@ export function registerReadTools(
 					const sheets = workbook.sheets.map((sheet) => `${sheet.name} (${sheet.rows} rows)`);
 					return `${workbook.id} | ${workbook.title} | /${workbook.folder} | rev ${workbook.rev} | updated ${workbook.updatedAt} | ${sheets.join(", ")}`;
 				});
-				// The list is newest first, so the cut drops the workbooks that changed longest ago.
-				const lines = withinBudget(all, (line) => line, "first");
-				if (lines.length < all.length)
-					lines.push(`and ${all.length - lines.length} older workbooks`);
-				return lines.join("\n");
+				return newestFirst(all, "older workbooks");
+			}),
+	);
+
+	server.registerTool(
+		"export_workbook",
+		{
+			description:
+				"Get the URL that downloads a workbook as xlsx, csv (one sheet), html (one file), or html_zip (small linked pages). Fetch it yourself. This tool writes no file and returns no file content.",
+			inputSchema: z.object({
+				workbook: z.string(),
+				format: ExportFormat,
+				sheet: z.string().optional().describe("Sheet name or id. Required for csv."),
+				lang: z.enum(["en", "ko"]).default("en").describe("Language of the HTML page text."),
+			}),
+			annotations: READ_ONLY,
+		},
+		(args, ctx) =>
+			textResult(async () => {
+				const state = await service.getWorkbook(caller(ctx), workbookIdOf(args.workbook));
+				if (args.format === "csv" && args.sheet === undefined) {
+					throw invalid("A csv export is one sheet: pass sheet with its name or id.");
+				}
+				const sheetId = args.sheet === undefined ? "" : sheetOf(state, args.sheet).id;
+				const path = exportPath(args.format, sheetId, args.lang);
+				const url = `${links.origin}/api/workbooks/${encodeURIComponent(state.id)}/${path}`;
+				return links.tokenRequired
+					? `${url}\nThis server needs the access token: send it as "Authorization: Bearer <token>".`
+					: url;
 			}),
 	);
 
