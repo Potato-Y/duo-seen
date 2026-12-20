@@ -2082,6 +2082,28 @@ try {
 		(await has("nav a", "원래 폴더로 복원")) && (await page.$("nav input[type=checkbox]")) === null,
 	);
 
+	// The person leaves by a full navigation while the agent writes, then comes back. Firefox
+	// keeps no page with an open event stream in its back/forward cache, so the page loads again.
+	await page.goto(`${base}/`);
+	await call("write_rows", {
+		workbook: keptId,
+		sheet: "목록",
+		reason: "페이지를 떠난 사이에 추가",
+		rows: [{ cells: { 이름: "떠난 사이의 행" } }],
+	});
+	await page.goBack();
+	check(
+		"a page that the person returns to shows the row that the agent wrote while it was away",
+		await has(".rdg-row", "떠난 사이의 행"),
+	);
+	await call("write_rows", {
+		workbook: keptId,
+		sheet: "목록",
+		reason: "돌아온 페이지에 추가",
+		rows: [{ cells: { 이름: "돌아온 뒤의 행" } }],
+	});
+	check("a page that the person returns to is live again", await has(".rdg-row", "돌아온 뒤의 행"));
+
 	const xlsxUrl = await call("export_workbook", { workbook: keptId, format: "xlsx" });
 	const xlsxFile = await fetch(xlsxUrl);
 	const csvUrl = await call("export_workbook", { workbook: keptId, format: "csv", sheet: "목록" });
