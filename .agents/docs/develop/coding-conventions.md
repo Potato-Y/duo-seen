@@ -49,7 +49,9 @@ Biome enforces formatting, import order, and the import boundaries in `project-s
 - Take every color from the Tailwind palette. The `:root` rule in `app/styles.css` redefines each palette variable that the app uses as `light-dark(<light>, <dark>)`, so a class such as `bg-white` or `text-neutral-800` follows the page's `color-scheme`.
 - Add a row to that rule for each color that is new to the app. `npm run e2e` fails without it.
 - Name a palette variable, not a color literal, in `app/styles.css` too. The only literals are `DIM_DIALOG` and `DIM_DRAWER` in `shared/ui/classes.ts`: an overlay dims with black in both themes, because `neutral-900` is light in the dark theme.
-- Never use Tailwind's `dark:` variant. It follows the `prefers-color-scheme` media query, not the page's `color-scheme`.
+- Never use Tailwind's `dark:` variant. It follows the `prefers-color-scheme` media query and ignores the theme chosen on the settings page.
+- Let CSS decide the look. JavaScript holds only the chosen theme, `auto`, `light`, or `dark`, and never reads `prefers-color-scheme`. `applyTheme` in `shared/theme.ts` sets `data-theme` on `<html>` for `light` and `dark` and removes it for `auto`. `app/styles.css` turns that attribute into the page's `color-scheme`.
+- `public/theme.js` applies the stored theme before the first paint. Keep its key and attribute the same as `shared/theme.ts`. It is a file and not an inline script, because the content security policy blocks inline scripts.
 
 ## Naming
 

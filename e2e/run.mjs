@@ -313,8 +313,16 @@ try {
 		JSON.stringify(backToKo),
 	);
 
-	// The theme. Without a stored choice the page follows the system.
+	// The theme. Without a stored choice the page follows the system. A choice on the settings page
+	// applies at once, and `theme.js` applies it on a load.
 	const themeUrl = `${base}/w/${encodeURIComponent(id)}`;
+	const themeSelect = "main select:has(option[value=dark])";
+	const chooseTheme = async (target, value) => {
+		await target.goto(`${base}/settings`);
+		await target.waitForSelector(themeSelect, { timeout: 6000 });
+		await target.select(themeSelect, value);
+		return themeView(target);
+	};
 	await page.goto(themeUrl);
 	const systemLight = await themeView(page, "CATL");
 	check(
@@ -331,6 +339,14 @@ try {
 			"with a dark system and no choice, the page and the grid are dark",
 			systemDark.theme === null && looksDark(systemDark),
 			JSON.stringify(systemDark),
+		);
+		const lightChosen = await chooseTheme(darkPage, "light");
+		await darkPage.goto(themeUrl);
+		const lightLoaded = await themeView(darkPage, "CATL");
+		check(
+			"with a dark system, choosing 라이트 lightens the page at once and on a fresh load",
+			lightChosen.page > 0.9 && lightLoaded.theme === "light" && looksLight(lightLoaded),
+			JSON.stringify({ lightChosen, lightLoaded }),
 		);
 	} finally {
 		await darkBrowser.close();
@@ -356,6 +372,40 @@ try {
 		"every color in Tailwind's theme layer has a dark value in the app's :root rule",
 		palette.tailwind > 0 && palette.missing.length === 0,
 		JSON.stringify(palette),
+	);
+	const darkChosen = await chooseTheme(page, "dark");
+	check(
+		"choosing 다크 darkens the settings page at once",
+		darkChosen.theme === "dark" && darkChosen.page < 0.25,
+		JSON.stringify(darkChosen),
+	);
+	await page.goto(themeUrl);
+	const darkLoaded = await themeView(page, "CATL");
+	check(
+		"the choice of 다크 holds on a fresh load, on the page and in the grid",
+		darkLoaded.theme === "dark" && looksDark(darkLoaded),
+		JSON.stringify(darkLoaded),
+	);
+	await page.goto(`${base}/settings`);
+	const shownTheme = await page
+		.waitForSelector(themeSelect, { timeout: 6000 })
+		.then((select) => select.evaluate((element) => element.selectedOptions[0]?.textContent));
+	check("the settings page shows the stored theme", shownTheme === "다크", String(shownTheme));
+	const lightChosen = await chooseTheme(page, "light");
+	await page.goto(themeUrl);
+	const lightLoaded = await themeView(page, "CATL");
+	check(
+		"choosing 라이트 gives the light page, at once and on a fresh load",
+		lightChosen.theme === "light" && lightChosen.page > 0.9 && looksLight(lightLoaded),
+		JSON.stringify({ lightChosen, lightLoaded }),
+	);
+	const autoChosen = await chooseTheme(page, "auto");
+	await page.goto(themeUrl);
+	const autoLoaded = await themeView(page, "CATL");
+	check(
+		"choosing 자동 removes data-theme, and the page follows the light system again",
+		autoChosen.theme === null && autoLoaded.theme === null && looksLight(autoLoaded),
+		JSON.stringify({ autoChosen, autoLoaded }),
 	);
 	await page.goto(`${base}/`);
 	// The tree's create button shows a draft row. Nothing is created before the person saves it.

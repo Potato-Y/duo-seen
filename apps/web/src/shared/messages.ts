@@ -7,6 +7,7 @@ import {
 	type SummaryMessages,
 } from "@duo-seen/core";
 import { currentLanguage } from "./language.ts";
+import type { Theme } from "./theme.ts";
 
 // Every user-visible string. `ko` is typed as `Messages`, so both languages have the same keys.
 
@@ -68,6 +69,8 @@ const en = {
 
 	settings: "Settings",
 	language: "Language",
+	theme: "Theme",
+	themes: { auto: "Auto", light: "Light", dark: "Dark" } satisfies Record<Theme, string>,
 	settingsNotStored: "This browser cannot store the setting.",
 
 	newFolder: "New folder",
@@ -323,6 +326,8 @@ const ko: Messages = {
 
 	settings: "설정",
 	language: "언어",
+	theme: "테마",
+	themes: { auto: "자동", light: "라이트", dark: "다크" },
 	settingsNotStored: "이 브라우저에 설정을 저장할 수 없습니다.",
 
 	newFolder: "새 폴더",

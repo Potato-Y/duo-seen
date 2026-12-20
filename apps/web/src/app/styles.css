@@ -10,6 +10,14 @@ html {
 		"Noto Sans KR", "Malgun Gothic", sans-serif;
 }
 
+html[data-theme="light"] {
+	color-scheme: light;
+}
+
+html[data-theme="dark"] {
+	color-scheme: dark;
+}
+
 /*
  * Every Tailwind color that the app uses, as light-dark(Tailwind's light value, its dark value).
  * The page's color-scheme picks the side. A color class that is new to the app needs a row here,
