@@ -105,19 +105,73 @@ await call("write_rows", {
 	],
 });
 
-const browser = await puppeteer.launch({
-	browser: "firefox",
-	executablePath: FIREFOX,
-	headless: true,
-	extraPrefsFirefox: { "intl.accept_languages": "ko-KR, ko" },
-});
-try {
+// Puppeteer cannot emulate prefers-color-scheme in Firefox, so the system theme is a preference
+// of the browser, light for the main run and dark for a second, short one.
+const launch = (systemTheme) =>
+	puppeteer.launch({
+		browser: "firefox",
+		executablePath: FIREFOX,
+		headless: true,
+		extraPrefsFirefox: {
+			"intl.accept_languages": "ko-KR, ko",
+			"ui.systemUsesDarkTheme": systemTheme === "dark" ? 1 : 0,
+		},
+	});
+const newPage = async (browser) => {
 	const page = await browser.newPage();
 	page.on("console", (message) => {
 		if (["error", "warn"].includes(message.type()))
 			consoleErrors.push(`${message.type()}: ${message.text()}`);
 	});
 	page.on("pageerror", (error) => consoleErrors.push(`pageerror: ${error.message}`));
+	return page;
+};
+/**
+ * The `data-theme` of the page and the lightness, from 0 to 1, of what a person sees: the page
+ * background, and the background and the text of the grid cell that shows `cellText`. NaN where
+ * there is no such cell.
+ */
+const themeView = async (page, cellText) => {
+	const cellOf = (text) =>
+		[...document.querySelectorAll(".rdg [role=gridcell]")].find((cell) =>
+			cell.textContent.includes(text),
+		);
+	if (cellText !== undefined)
+		await page.waitForFunction(cellOf, { timeout: 6000, polling: 100 }, cellText).catch(() => null);
+	const cell = cellText === undefined ? null : await page.evaluateHandle(cellOf, cellText);
+	return page.evaluate((cell) => {
+		const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+		const pixel = (color) => {
+			canvas.clearRect(0, 0, 1, 1);
+			canvas.fillStyle = color;
+			canvas.fillRect(0, 0, 1, 1);
+			return canvas.getImageData(0, 0, 1, 1).data;
+		};
+		const lightness = (color) => {
+			const [r, g, b] = pixel(color);
+			return Math.round((0.2126 * r + 0.7152 * g + 0.0722 * b) / 2.55) / 100;
+		};
+		const background = (element) => {
+			for (let at = element; at !== null; at = at.parentElement) {
+				const color = getComputedStyle(at).backgroundColor;
+				if (pixel(color)[3] > 0) return lightness(color);
+			}
+			return Number.NaN;
+		};
+		const shown = cell instanceof Element;
+		return {
+			theme: document.documentElement.getAttribute("data-theme"),
+			page: background(document.body),
+			cell: shown ? background(cell) : Number.NaN,
+			text: shown ? lightness(getComputedStyle(cell).color) : Number.NaN,
+		};
+	}, cell);
+};
+const looksDark = (view) => view.page < 0.25 && view.cell < 0.25 && view.text > 0.6;
+const looksLight = (view) => view.page > 0.9 && view.cell > 0.9 && view.text < 0.4;
+const browser = await launch("light");
+try {
+	const page = await newPage(browser);
 	const has = (selector, text) =>
 		page
 			.waitForFunction(
@@ -257,6 +311,51 @@ try {
 		"choosing 한국어 brings the Korean page back",
 		backToKo.lang === "ko" && backToKo.heading === "설정" && backToKo.shown === "한국어",
 		JSON.stringify(backToKo),
+	);
+
+	// The theme. Without a stored choice the page follows the system.
+	const themeUrl = `${base}/w/${encodeURIComponent(id)}`;
+	await page.goto(themeUrl);
+	const systemLight = await themeView(page, "CATL");
+	check(
+		"with a light system and no choice, the page and the grid are light",
+		systemLight.theme === null && looksLight(systemLight),
+		JSON.stringify(systemLight),
+	);
+	const darkBrowser = await launch("dark");
+	try {
+		const darkPage = await newPage(darkBrowser);
+		await darkPage.goto(themeUrl);
+		const systemDark = await themeView(darkPage, "CATL");
+		check(
+			"with a dark system and no choice, the page and the grid are dark",
+			systemDark.theme === null && looksDark(systemDark),
+			JSON.stringify(systemDark),
+		);
+	} finally {
+		await darkBrowser.close();
+	}
+	const palette = await page.evaluate(() => {
+		const tailwind = new Set();
+		const own = new Set();
+		const colors = (rule, into) => {
+			for (const name of rule.style) if (name.startsWith("--color-")) into.add(name);
+		};
+		const walk = (rules, layer) => {
+			for (const rule of rules) {
+				if (rule instanceof CSSLayerBlockRule) walk(rule.cssRules, rule.name);
+				else if (rule instanceof CSSStyleRule && layer === "theme") colors(rule, tailwind);
+				else if (rule instanceof CSSStyleRule && layer === null && rule.selectorText === ":root")
+					colors(rule, own);
+			}
+		};
+		for (const sheet of document.styleSheets) walk(sheet.cssRules, null);
+		return { tailwind: tailwind.size, missing: [...tailwind].filter((name) => !own.has(name)) };
+	});
+	check(
+		"every color in Tailwind's theme layer has a dark value in the app's :root rule",
+		palette.tailwind > 0 && palette.missing.length === 0,
+		JSON.stringify(palette),
 	);
 	await page.goto(`${base}/`);
 	// The tree's create button shows a draft row. Nothing is created before the person saves it.

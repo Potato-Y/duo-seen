@@ -459,7 +459,7 @@ export function SheetGrid({ sheet, onOpenRow }: SheetGridProps) {
 				<DataGrid
 					ref={gridRef}
 					// A drag across cells selects cells, not their text.
-					className="rdg-light min-h-0 flex-1 select-none"
+					className="min-h-0 flex-1 select-none"
 					aria-label={sheet.name}
 					columns={columns}
 					rows={rows}

@@ -37,12 +37,13 @@ Run these from the repository root.
 
 ## The browser check
 
-`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the row page, the body editor and its raw mode, the folder tree with its name boxes and the search of the home page, the trash with restore, delete forever, and folder delete, the library tools of an agent, the export links and the HTML export, the order of columns, sheets, and rows, the selection of cells and rows, copy and paste, the layout at two widths, a return to a workbook page with the back button, and that the browser reports no error.
+`npm run e2e` starts the built server on a free port with a temporary data directory, seeds a workbook through MCP, and drives the page in headless Firefox. It checks that an agent's write appears without a reload, that a person's edit reaches the timeline and the agent, the description edit, the restore, the body renderer, the row page, the body editor and its raw mode, the folder tree with its name boxes and the search of the home page, the trash with restore, delete forever, and folder delete, the library tools of an agent, the export links and the HTML export, the order of columns, sheets, and rows, the selection of cells and rows, copy and paste, the layout at two widths, the light and dark theme of the system, a dark value for every palette color, a return to a workbook page with the back button, and that the browser reports no error.
 
 - It needs Firefox. Set `DUO_SEEN_E2E_BROWSER` to the binary when it is not at `/usr/bin/firefox`.
 - It tests `apps/server/dist`, not the source. Build first.
 - CI does not run it yet.
 - Firefox keeps no page with an open event stream in its back/forward cache, so the back button loads the page again. No script covers a restore from that cache, which only Chrome does.
+- Puppeteer cannot emulate `prefers-color-scheme` in Firefox. The script sets the system theme with the Firefox preference `ui.systemUsesDarkTheme`: light for the main run, dark for a second, short browser.
 - Headless Firefox never fires `drop` for a mouse drag. `e2e/run.mjs` sends the drag events of a workbook, a folder, a column header, and a sheet tab from a script, which cannot show that a press starts a drag. After a change to one of those drags, run `npm run e2e:drag` as well: it drags with the real mouse in headless Chrome. It needs Chrome. Set `DUO_SEEN_E2E_CHROME` to the binary when it is not at `/opt/google/chrome/chrome`.
 - The grid follows the pointer itself to select cells and rows and to move rows, with no drag events. Both scripts use the real mouse for those.
 

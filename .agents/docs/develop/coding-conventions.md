@@ -44,6 +44,13 @@ Biome enforces formatting, import order, and the import boundaries in `project-s
 - Style with Tailwind classes. Add a CSS file only for something Tailwind cannot express. Biome rejects Tailwind's own at-rules such as `@apply`, so `app/styles.css` is plain CSS.
 - `app/zod-config.ts` must stay the first import of `app/main.tsx`. It turns off zod's `eval` probe, which the server's content security policy would report.
 
+## Colors and the theme
+
+- Take every color from the Tailwind palette. The `:root` rule in `app/styles.css` redefines each palette variable that the app uses as `light-dark(<light>, <dark>)`, so a class such as `bg-white` or `text-neutral-800` follows the page's `color-scheme`.
+- Add a row to that rule for each color that is new to the app. `npm run e2e` fails without it.
+- Name a palette variable, not a color literal, in `app/styles.css` too. The only literals are `DIM_DIALOG` and `DIM_DRAWER` in `shared/ui/classes.ts`: an overlay dims with black in both themes, because `neutral-900` is light in the dark theme.
+- Never use Tailwind's `dark:` variant. It follows the `prefers-color-scheme` media query, not the page's `color-scheme`.
+
 ## Naming
 
 - Files and folders: kebab case. Types and components: PascalCase. Functions and variables: camelCase. Constants shared across files: UPPER_SNAKE_CASE.

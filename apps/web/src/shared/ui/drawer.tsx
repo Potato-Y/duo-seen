@@ -1,5 +1,6 @@
 import { Dialog } from "radix-ui";
 import type { ReactNode } from "react";
+import { DIM_DRAWER } from "./classes.ts";
 
 type DrawerProps = {
 	open: boolean;
@@ -20,7 +21,7 @@ export function Drawer({ open, onOpenChange, title, side = "right", children }: 
 	return (
 		<Dialog.Root open={open} onOpenChange={onOpenChange}>
 			<Dialog.Portal>
-				<Dialog.Overlay className="fixed inset-0 z-40 bg-neutral-900/15" />
+				<Dialog.Overlay className={`fixed inset-0 z-40 ${DIM_DRAWER}`} />
 				<Dialog.Content
 					aria-describedby={undefined}
 					className={`fixed inset-y-0 z-40 ${SIDE[side]} border-neutral-200 bg-white shadow-xl outline-none`}
