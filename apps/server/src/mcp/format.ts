@@ -12,6 +12,7 @@ import {
 	RowIdSchema,
 	type Sheet,
 	SheetIdSchema,
+	WORKBOOK_REFERENCE_PREFIX,
 	type Workbook,
 	type WorkbookId,
 	WorkbookIdSchema,
@@ -32,8 +33,11 @@ function sameName(a: string, b: string): boolean {
 	return a.toLowerCase() === b.toLowerCase();
 }
 
+/** `ref` is a workbook id or a reference to one, `duo-seen:<id>` (ADR 0019). */
 export function workbookIdOf(ref: string): WorkbookId {
-	const id = WorkbookIdSchema.safeParse(ref);
+	const id = WorkbookIdSchema.safeParse(
+		ref.startsWith(WORKBOOK_REFERENCE_PREFIX) ? ref.slice(WORKBOOK_REFERENCE_PREFIX.length) : ref,
+	);
 	if (!id.success) throw notFound(`Unknown workbook "${ref}". Call list_workbooks for the ids.`);
 	return id.data;
 }

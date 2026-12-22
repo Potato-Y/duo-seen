@@ -201,7 +201,7 @@ export function registerReadTools(
 			description:
 				"Get a workbook's title, folder, rev, info text, and per sheet its id, name, row count, and columns with types and options. Call this before reading or writing rows.",
 			inputSchema: z.object({
-				workbook: z.string().describe("The workbook id."),
+				workbook: z.string().describe("The workbook id, or duo-seen:<id>."),
 				max_info_chars: z
 					.int()
 					.min(0)

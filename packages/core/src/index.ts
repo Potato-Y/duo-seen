@@ -53,6 +53,7 @@ export {
 	type Sheet,
 	type SheetId,
 	SheetIdSchema,
+	WORKBOOK_REFERENCE_PREFIX,
 	type Workbook,
 	type WorkbookId,
 	WorkbookIdSchema,

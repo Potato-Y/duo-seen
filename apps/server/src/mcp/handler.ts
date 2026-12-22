@@ -5,7 +5,7 @@ import { registerReadTools } from "./read-tools.ts";
 import { registerWriteTools } from "./write-tools.ts";
 
 const INSTRUCTIONS =
-	"duo-seen holds workbooks that a person edits in a browser while you edit them here. Call get_workbook first to learn the sheets and columns. Read only the columns and rows you need with read_rows. Give every write a specific reason: the person reads it in the timeline. To see what the person changed, call get_changes with since_rev set to the last rev you saw.";
+	"duo-seen holds workbooks that a person edits in a browser while you edit them here. In a message, duo-seen:<id> names the workbook with that id. Call get_workbook first to learn the sheets and columns. Read only the columns and rows you need with read_rows. Give every write a specific reason: the person reads it in the timeline. To see what the person changed, call get_changes with since_rev set to the last rev you saw.";
 
 const MAX_AGENT_NAME = 60;
 

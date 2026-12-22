@@ -6,6 +6,7 @@ This is the reference for the MCP endpoint at `/mcp`. Tool names and parameters 
 
 - A tool handler parses its arguments, calls one `WorkbookService` function, and formats the result as text.
 - A result is one text block. Do not add `structuredContent`.
+- Address a workbook by its id or by the reference `duo-seen:<id>`, which the web client copies for a person (ADR 0019). A result shows the bare id.
 - Address a sheet by name or id, a column by name, and a select option by name. Address a row by id.
 - Every write tool requires `reason` and rejects an empty one. One call of a tool that edits a workbook writes one change. `edit_library` moves directories, so each of its actions stands on its own (ADR 0017).
 - With default arguments, a result stays under about 8,000 tokens. `read_body` is the exception: it returns one whole body, which `validateBody` limits to 60,000 characters of JSON. `read_rows` and `get_changes` stop at 6,000 estimated tokens and say how to continue. The estimate counts one token per non-ASCII character, because Korean text costs about that.
@@ -99,7 +100,7 @@ The timeline shows the value of the `agent` query parameter of the MCP URL, for 
 
 ## Server instructions
 
-The `instructions` text of the server stays under 500 characters. It tells an agent to call `get_workbook` first, to read only the columns and rows that it needs, to give a specific reason for every write, and to call `get_changes` with its last `rev` to see what a person changed.
+The `instructions` text of the server stays under 500 characters. It tells an agent that `duo-seen:<id>` names a workbook, to call `get_workbook` first, to read only the columns and rows that it needs, to give a specific reason for every write, and to call `get_changes` with its last `rev` to see what a person changed.
 
 ## Errors
 
