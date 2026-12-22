@@ -1,6 +1,6 @@
 {
 	"name": "duo-seen",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"description": "Workbooks that a person edits in the browser and AI agents edit over MCP, at the same time.",
 	"license": "MIT",
 	"private": true,
