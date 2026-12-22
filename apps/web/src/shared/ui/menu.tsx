@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
+import { Link } from "../navigation.tsx";
 import { MENU_ITEM, POPOVER } from "./classes.ts";
 
 export type MenuEntry =
@@ -12,6 +13,14 @@ export type MenuEntry =
 			readonly disabled?: boolean;
 			readonly onSelect: () => void;
 	  }
+	/** A page of the app. */
+	| {
+			readonly kind: "page";
+			readonly label: string;
+			readonly icon?: ReactNode;
+			readonly href: string;
+	  }
+	/** A download. */
 	| {
 			readonly kind: "link";
 			readonly label: string;
@@ -40,6 +49,15 @@ function renderEntries(entries: readonly MenuEntry[]): ReactNode[] {
 					>
 						{entry.icon}
 						{entry.label}
+					</DropdownMenu.Item>
+				);
+			case "page":
+				return (
+					<DropdownMenu.Item key={key} className={MENU_ITEM} asChild>
+						<Link href={entry.href}>
+							{entry.icon}
+							{entry.label}
+						</Link>
 					</DropdownMenu.Item>
 				);
 			case "link":

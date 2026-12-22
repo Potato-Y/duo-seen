@@ -71,7 +71,7 @@ Folders follow features.
 | `features/grid/` | The table, one renderer and one editor per column type, the column menu. `selection.ts` holds the selection and the inputs of a paste, a row move, and a row delete. `clipboard.ts` reads and writes the tab separated text of the clipboard. |
 | `features/row-detail/` | The row panel, the row page at `/w/:workbookId/r/:sheetId/:rowId`, the body renderer, and the body editor. `body-draft.ts` holds the editor's pure edits. |
 | `features/timeline/` | The timeline panel, description editing, restore. |
-| `features/settings/` | The settings page at `/settings`, with the choice of language and of theme, and `SettingsLink`, the gear that opens it from the home page and from the sidebar. |
+| `features/settings/` | The settings page at `/settings`, with the choice of language and of theme, and `AppMenu`, the menu that opens it and the trash page from the home page and from below the sidebar. |
 | `shared/` | The API client, the SSE hook, UI primitives, `messages.ts`. `ui/name-box.tsx` is the text box in which a person names a new item or renames one, in the library tree and in a sheet tab. `move.ts` holds the one rule of a drop: the dragged item takes the place of its target. `language.ts` decides the page language. `theme.ts` stores the theme and applies it to `<html>`. |
 
 `apps/web/public/theme.js` is copied to the build as it is. `index.html` loads it in `<head>`, before the app, to apply the stored theme before the first paint.

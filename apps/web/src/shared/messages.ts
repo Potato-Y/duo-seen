@@ -67,6 +67,7 @@ const en = {
 	workbookMissing: "This workbook could not be opened.",
 	backToList: "Back to workbooks",
 
+	menu: "Menu",
 	settings: "Settings",
 	language: "Language",
 	theme: "Theme",
@@ -327,6 +328,7 @@ const ko: Messages = {
 	workbookMissing: "이 워크북을 열 수 없습니다.",
 	backToList: "워크북 목록으로",
 
+	menu: "메뉴",
 	settings: "설정",
 	language: "언어",
 	theme: "테마",
