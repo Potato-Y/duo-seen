@@ -122,6 +122,8 @@ const en = {
 	deleteForeverTitle: (title: string) => `Delete "${title}" forever?`,
 	deleteForeverBody:
 		"The workbook and its whole history are removed from the disk. This cannot be undone.",
+	editLibrary: "Edit",
+	finishEditing: "Done",
 	selectAllEntries: "Select all",
 	selectEntry: (title: string) => `Select "${title}"`,
 	selectedCount: (count: number) => `${count} selected`,
@@ -379,6 +381,8 @@ const ko: Messages = {
 	deleteForeverTitle: (title) => `"${title}" 워크북을 영구 삭제할까요?`,
 	deleteForeverBody:
 		"워크북과 모든 변경 기록이 디스크에서 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+	editLibrary: "수정",
+	finishEditing: "완료",
 	selectAllEntries: "모두 선택",
 	selectEntry: (title) => `"${title}" 선택`,
 	selectedCount: (count) => `${count}개를 선택했습니다.`,
