@@ -2107,8 +2107,8 @@ try {
 		return page.$eval("main input[type=search]", (input) => input.value);
 	};
 	await page.goto(bigUrl);
-	await has("header button", "에이전트용 복사");
-	await clickText("header button", "에이전트용 복사");
+	await has("header button", "코드 복사");
+	await clickText("header button", "코드 복사");
 	const copyToast = await has("[role=status]", `duo-seen:${bigId} 코드를 복사했습니다`);
 	await page.goto(`${base}/`);
 	await page.waitForSelector("main input[type=search]");
@@ -2123,7 +2123,7 @@ try {
 	await page.goto(`${base}/`);
 	await has("main a", "짧은 정보");
 	await page.click('main button[aria-label="\\"짧은 정보\\" 워크북 옵션"]');
-	await clickMenuItem(/^에이전트용 복사$/);
+	await clickMenuItem(/^코드 복사$/);
 	await has("[role=status]", "코드를 복사했습니다");
 	const fromTree = await pasted();
 	check(
@@ -2390,14 +2390,14 @@ try {
 		}));
 	await has("main li", "트리 일괄 하나");
 	const beforeEdit = await treeCheckboxes();
-	await clickText("main button", "수정");
+	await page.click('main button[aria-label="수정"]');
 	await page.waitForSelector('main input[aria-label="\\"트리 일괄 하나\\" 워크북 선택"]');
 	await checkItem('"트리 일괄 하나" 워크북 선택');
 	const whileEditing = await treeCheckboxes();
-	await clickText("main button", "완료");
+	await page.click('main button[aria-label="완료"]');
 	const afterEdit = await treeCheckboxes();
 	const barGone = await gone("main", "개를 선택했습니다");
-	await clickText("main button", "수정");
+	await page.click('main button[aria-label="수정"]');
 	const editAgain = await treeCheckboxes();
 	check(
 		"the home page shows checkboxes only between a click on 수정 and on 완료, which unchecks all",
