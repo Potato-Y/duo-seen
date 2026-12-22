@@ -14,7 +14,7 @@ export function Toaster() {
 			{toasts.map((toast) => (
 				<div
 					key={toast.id}
-					className="pointer-events-auto flex items-start gap-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-neutral-800 shadow-lg"
+					className={`pointer-events-auto flex items-start gap-2 rounded-lg border ${toast.tone === "error" ? "border-red-200" : "border-neutral-200"} bg-white px-3 py-2 text-sm text-neutral-800 shadow-lg`}
 				>
 					<p className="flex-1 py-1 break-words">{toast.message}</p>
 					<IconButton label={m.close} onClick={() => dismissToast(toast.id)}>

@@ -383,6 +383,33 @@ describe("MCP results within a context budget", () => {
 		expect(whole).toContain("i".repeat(5000));
 		await client.close();
 	});
+
+	it("takes the reference duo-seen:<id> in place of a workbook id, to read and to write", async () => {
+		const server = await start();
+		const id = await createWorkbook(server);
+		const client = await connectMcp(server);
+		const read = await client.callTool({
+			name: "get_workbook",
+			arguments: { workbook: `duo-seen:${id}` },
+		});
+		expect(textOf(read)).toContain(`id ${id} `);
+		const write = await client.callTool({
+			name: "edit_workbook",
+			arguments: {
+				workbook: `duo-seen:${id}`,
+				actions: [{ action: "set_title", title: "Renamed by reference" }],
+				reason: "Check a write by reference",
+			},
+		});
+		expect(write.isError).not.toBe(true);
+		const state = await (await api(server, `/api/workbooks/${id}`)).json();
+		expect(state).toMatchObject({ title: "Renamed by reference" });
+		for (const workbook of ["duo-seen:nosuchbook", "duo-seen:", `other:${id}`]) {
+			const missing = await client.callTool({ name: "get_workbook", arguments: { workbook } });
+			expect(missing.isError, workbook).toBe(true);
+		}
+		await client.close();
+	});
 });
 
 describe("timeline rules", () => {

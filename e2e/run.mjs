@@ -2096,6 +2096,43 @@ try {
 		JSON.stringify([shortInfo, shortDragged]),
 	);
 
+	// The reference: the person copies it from the header or from the tree, and pastes it to an
+	// agent. The search box of the home page stands for the message.
+	const pasted = async () => {
+		await page.focus("main input[type=search]");
+		await page.keyboard.down("Control");
+		await page.keyboard.press("a");
+		await page.keyboard.press("v");
+		await page.keyboard.up("Control");
+		return page.$eval("main input[type=search]", (input) => input.value);
+	};
+	await page.goto(bigUrl);
+	await has("header button", "에이전트용 복사");
+	await clickText("header button", "에이전트용 복사");
+	const copyToast = await has("[role=status]", `duo-seen:${bigId} 코드를 복사했습니다`);
+	await page.goto(`${base}/`);
+	await page.waitForSelector("main input[type=search]");
+	const fromHeader = await pasted();
+	check(
+		"the header copies a reference that an agent can use as the workbook",
+		copyToast &&
+			fromHeader === `duo-seen:${bigId}` &&
+			(await call("get_workbook", { workbook: fromHeader })).startsWith("많은 행 |"),
+		fromHeader,
+	);
+	await page.goto(`${base}/`);
+	await has("main a", "짧은 정보");
+	await page.click('main button[aria-label="\\"짧은 정보\\" 워크북 옵션"]');
+	await clickMenuItem(/^에이전트용 복사$/);
+	await has("[role=status]", "코드를 복사했습니다");
+	const fromTree = await pasted();
+	check(
+		"the menu of a workbook in the tree copies its reference",
+		`${base}/w/${fromTree.replace("duo-seen:", "")}` === shortInfoUrl,
+		fromTree,
+	);
+	await page.goto(bigUrl);
+
 	// The trash: an agent deletes over MCP with a reason, and the person restores, deletes forever,
 	// and deletes a folder. The agent also restores a revision and exports.
 	const makeWorkbook = async (title, folder) =>

@@ -147,6 +147,12 @@ const en = {
 
 	titleLabel: "Workbook title",
 	connection: { connecting: "Connecting", live: "Live", offline: "Offline, retrying" },
+	copyForAgent: "Copy for agent",
+	copyForAgentHint: "Copy a code that tells an AI agent which workbook you mean",
+	referenceCopied: (reference: string) =>
+		`Copied ${reference}. Paste it into your message to an AI agent.`,
+	referenceNotCopied: (reference: string) =>
+		`The browser did not allow the copy. Copy this yourself: ${reference}`,
 	export: "Export",
 	exportXlsx: "Workbook as XLSX",
 	exportHtml: "Workbook as HTML, one file",
@@ -406,6 +412,12 @@ const ko: Messages = {
 
 	titleLabel: "워크북 제목",
 	connection: { connecting: "연결 중", live: "실시간", offline: "연결 끊김, 다시 시도 중" },
+	copyForAgent: "에이전트용 복사",
+	copyForAgentHint: "AI 에이전트에게 이 워크북을 알려 주는 코드를 복사합니다",
+	referenceCopied: (reference) =>
+		`${reference} 코드를 복사했습니다. AI 에이전트에게 보내는 메시지에 붙여 넣으세요.`,
+	referenceNotCopied: (reference) =>
+		`브라우저가 복사를 허용하지 않았습니다. 직접 복사하세요: ${reference}`,
 	export: "내보내기",
 	exportXlsx: "워크북을 XLSX로",
 	exportHtml: "워크북을 HTML로 (단일 파일)",

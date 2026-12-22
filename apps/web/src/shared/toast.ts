@@ -2,7 +2,11 @@ import { useSyncExternalStore } from "react";
 
 // One list of toasts for the whole page. A toast closes itself after a few seconds.
 
-export type Toast = { readonly id: number; readonly message: string };
+export type Toast = {
+	readonly id: number;
+	readonly message: string;
+	readonly tone: "error" | "info";
+};
 
 const TOAST_MS = 6000;
 let toasts: readonly Toast[] = [];
@@ -18,9 +22,9 @@ export function dismissToast(id: number): void {
 	emit(toasts.filter((toast) => toast.id !== id));
 }
 
-export function showToast(message: string): void {
+export function showToast(message: string, tone: Toast["tone"] = "error"): void {
 	const id = nextId++;
-	emit([...toasts, { id, message }]);
+	emit([...toasts, { id, message, tone }]);
 	setTimeout(() => dismissToast(id), TOAST_MS);
 }
 

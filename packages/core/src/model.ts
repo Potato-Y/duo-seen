@@ -28,6 +28,9 @@ export const WorkbookIdSchema = z
 	.brand<"WorkbookId">();
 export type WorkbookId = z.infer<typeof WorkbookIdSchema>;
 
+/** Before a workbook id, it makes the reference that a person gives to an agent (ADR 0019). */
+export const WORKBOOK_REFERENCE_PREFIX = "duo-seen:";
+
 export const COLUMN_TYPES = [
 	"text",
 	"number",
