@@ -2235,7 +2235,32 @@ try {
 	await page.click('main a[href="/"]');
 	const checkItem = (label) =>
 		page.click(`main li input[aria-label="${label.replaceAll('"', '\\"')}"]`);
+	const treeCheckboxes = () =>
+		page.$$eval("main li input[type=checkbox]", (boxes) => ({
+			shown: boxes.length,
+			checked: boxes.filter((box) => box.checked).length,
+		}));
+	await has("main li", "트리 일괄 하나");
+	const beforeEdit = await treeCheckboxes();
+	await clickText("main button", "수정");
 	await page.waitForSelector('main input[aria-label="\\"트리 일괄 하나\\" 워크북 선택"]');
+	await checkItem('"트리 일괄 하나" 워크북 선택');
+	const whileEditing = await treeCheckboxes();
+	await clickText("main button", "완료");
+	const afterEdit = await treeCheckboxes();
+	const barGone = await gone("main", "개를 선택했습니다");
+	await clickText("main button", "수정");
+	const editAgain = await treeCheckboxes();
+	check(
+		"the home page shows checkboxes only between a click on 수정 and on 완료, which unchecks all",
+		beforeEdit.shown === 0 &&
+			whileEditing.checked === 1 &&
+			afterEdit.shown === 0 &&
+			barGone &&
+			editAgain.shown === whileEditing.shown &&
+			editAgain.checked === 0,
+		JSON.stringify([beforeEdit, whileEditing, afterEdit, editAgain]),
+	);
 	await checkItem('"트리 일괄 하나" 워크북 선택');
 	await checkItem('"일괄 폴더" 폴더 선택');
 	check("two checked items in the tree show the count", await has("main", "2개를 선택했습니다."));

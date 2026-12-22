@@ -34,7 +34,7 @@ import {
 import { m } from "../../shared/messages.ts";
 import { Link, navigate, workbookPath } from "../../shared/navigation.tsx";
 import { showToast } from "../../shared/toast.ts";
-import { BUTTON, FOCUS } from "../../shared/ui/classes.ts";
+import { BUTTON, BUTTON_GHOST, FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu } from "../../shared/ui/menu.tsx";
@@ -135,7 +135,10 @@ type LibraryTreeProps = {
 	query?: string;
 	/** Empties the query, so that a draft row is not filtered out. */
 	onClearQuery?: () => void;
-	/** Gives each workbook and folder a checkbox, and the checked ones a bar to delete them. */
+	/**
+	 * Adds an edit button. While editing, each workbook and folder has a checkbox, and the checked
+	 * ones have a bar to delete them.
+	 */
 	selectable?: boolean;
 };
 
@@ -158,6 +161,7 @@ export function LibraryTree({
 	const [dragging, setDragging] = useState<Movable | null>(null);
 	const [over, setOver] = useState<string | null>(null);
 	const currentFolder = library?.workbooks.find((workbook) => workbook.id === currentId)?.folder;
+	const [selecting, setSelecting] = useState(false);
 	const [checkedFolders, setCheckedFolders] = useState<ReadonlySet<string>>(new Set());
 	const [checkedWorkbooks, setCheckedWorkbooks] = useState<ReadonlySet<WorkbookId>>(new Set());
 	const { running, runEach } = useRunEach(reloadLibrary);
@@ -171,9 +175,14 @@ export function LibraryTree({
 			),
 		);
 	}, [library]);
-	/** The checkbox at the start of a row, when the tree is selectable. */
+	const toggleSelecting = () => {
+		setSelecting(!selecting);
+		setCheckedFolders(new Set());
+		setCheckedWorkbooks(new Set());
+	};
+	/** The checkbox at the start of a row, while the person edits the tree. */
 	const checkbox = (label: string, checked: boolean, onChange: (on: boolean) => void) =>
-		selectable && (
+		selecting && (
 			<input
 				type="checkbox"
 				aria-label={label}
@@ -264,7 +273,7 @@ export function LibraryTree({
 		initial: string,
 	) => (
 		<div className={`${ROW} text-neutral-700`}>
-			{selectable && <span className={CHECKBOX} aria-hidden />}
+			{selecting && <span className={CHECKBOX} aria-hidden />}
 			<div className="flex min-w-0 flex-1 items-start gap-1.5 py-0.5 pr-1" style={indent(depth)}>
 				<span className="flex h-6 shrink-0 items-center gap-1.5">{lead}</span>
 				<NameBox
@@ -546,7 +555,7 @@ export function LibraryTree({
 								<p
 									className="py-1 text-xs text-neutral-400"
 									// A row's checkbox takes 22px: its margin, its width, and the gap after it.
-									style={{ paddingLeft: `${4 + (depth + 1) * 14 + 34 + (selectable ? 22 : 0)}px` }}
+									style={{ paddingLeft: `${4 + (depth + 1) * 14 + 34 + (selecting ? 22 : 0)}px` }}
 								>
 									{m.emptyFolder}
 								</p>
@@ -607,8 +616,13 @@ export function LibraryTree({
 				>
 					<FolderPlus size={16} />
 				</IconButton>
+				{selectable && (
+					<button type="button" className={BUTTON_GHOST} onClick={toggleSelecting}>
+						{selecting ? m.finishEditing : m.editLibrary}
+					</button>
+				)}
 			</div>
-			{selectable && checkedCount > 0 && (
+			{checkedCount > 0 && (
 				<SelectionBar count={checkedCount} className="rounded-md border border-neutral-200">
 					<button type="button" className={BUTTON} disabled={running} onClick={askDeleteChecked}>
 						<Trash2 size={14} aria-hidden />
