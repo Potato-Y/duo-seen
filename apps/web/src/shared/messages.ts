@@ -155,6 +155,7 @@ const en = {
 	info: "Info",
 	infoEmpty: "Add notes about this workbook",
 	editInfo: "Edit info",
+	resizeInfo: "Resize info",
 	infoPlaceholder: "Write Markdown here",
 
 	sheets: "Sheets",
@@ -410,6 +411,7 @@ const ko: Messages = {
 	info: "정보",
 	infoEmpty: "이 워크북에 대한 메모를 추가하세요",
 	editInfo: "정보 편집",
+	resizeInfo: "정보 높이 조절",
 	infoPlaceholder: "Markdown으로 작성하세요",
 
 	sheets: "시트",

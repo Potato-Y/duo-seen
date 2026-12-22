@@ -1,9 +1,7 @@
-import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { m } from "../../shared/messages.ts";
 import { BUTTON, BUTTON_PRIMARY, FOCUS, INPUT } from "../../shared/ui/classes.ts";
-import { IconButton } from "../../shared/ui/icon-button.tsx";
-import { Markdown } from "../../shared/ui/markdown.tsx";
+import { InfoView } from "./info-view.tsx";
 import { useWorkbookState, useWrite } from "./workbook-context.tsx";
 
 /** The Markdown at the top of the workbook, with an edit mode. */
@@ -60,15 +58,10 @@ export function InfoArea() {
 	}
 
 	return (
-		<section className="group relative max-h-64 overflow-y-auto border-b border-neutral-200 px-4 py-3 text-neutral-700">
-			<Markdown text={workbook.info} />
-			<IconButton
-				label={m.editInfo}
-				className="absolute top-2 right-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-				onClick={() => setDraft(workbook.info)}
-			>
-				<Pencil size={14} />
-			</IconButton>
-		</section>
+		<InfoView
+			workbookId={workbook.id}
+			text={workbook.info}
+			onEdit={() => setDraft(workbook.info)}
+		/>
 	);
 }
