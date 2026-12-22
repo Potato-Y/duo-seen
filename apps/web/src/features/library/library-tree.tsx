@@ -8,6 +8,7 @@ import {
 	type WorkbookId,
 } from "@duo-seen/core";
 import {
+	Check,
 	ChevronRight,
 	Copy,
 	Ellipsis,
@@ -36,7 +37,7 @@ import { copyReference } from "../../shared/copy-reference.ts";
 import { m } from "../../shared/messages.ts";
 import { Link, navigate, workbookPath } from "../../shared/navigation.tsx";
 import { showToast } from "../../shared/toast.ts";
-import { BUTTON, BUTTON_GHOST, FOCUS } from "../../shared/ui/classes.ts";
+import { BUTTON, FOCUS } from "../../shared/ui/classes.ts";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog.tsx";
 import { IconButton } from "../../shared/ui/icon-button.tsx";
 import { Menu } from "../../shared/ui/menu.tsx";
@@ -626,9 +627,9 @@ export function LibraryTree({
 					<FolderPlus size={16} />
 				</IconButton>
 				{selectable && (
-					<button type="button" className={BUTTON_GHOST} onClick={toggleSelecting}>
-						{selecting ? m.finishEditing : m.editLibrary}
-					</button>
+					<IconButton label={selecting ? m.finishEditing : m.editLibrary} onClick={toggleSelecting}>
+						{selecting ? <Check size={16} /> : <Pencil size={16} />}
+					</IconButton>
 				)}
 			</div>
 			{checkedCount > 0 && (
