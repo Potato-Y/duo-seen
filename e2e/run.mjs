@@ -1917,6 +1917,78 @@ try {
 	);
 	check("after the move no row shows a moving mark", marks === 0, String(marks));
 
+	// A long timeline, row panel, or row page scrolls inside its own area. The header has nothing
+	// to scroll, so the wheel over it shows whether the page itself scrolls.
+	const scrollOverHeader = async (content) => {
+		const long = await page.$eval(
+			content,
+			(el) => el.getBoundingClientRect().height > window.innerHeight,
+		);
+		const header = await (await page.$("header")).boundingBox();
+		await page.mouse.move(header.x + header.width / 2, header.y + 4);
+		await page.mouse.wheel({ deltaY: 600 });
+		await sleep(300);
+		const headerTop = await page.$eval("header", (el) => el.getBoundingClientRect().top);
+		return { long, headerTop };
+	};
+	const staysInPlace = (scroll) => scroll.long && scroll.headerTop === 0;
+	for (let n = 1; n <= 30; n += 1)
+		await call("write_rows", {
+			workbook: bigId,
+			sheet: "목록",
+			reason: `긴 타임라인 ${n}`,
+			rows: [{ cells: { 이름: `추가 ${n}` } }],
+		});
+	const paragraphs = Array.from({ length: 30 }, (_, n) => `text${n + 1}`);
+	await call("write_body", {
+		workbook: bigId,
+		sheet: "목록",
+		row_id: "r2",
+		reason: "긴 본문 추가",
+		body: {
+			root: "page",
+			elements: {
+				page: { type: "Stack", props: {}, children: paragraphs },
+				...Object.fromEntries(
+					paragraphs.map((key) => [key, { type: "Text", props: { text: key } }]),
+				),
+			},
+		},
+	});
+	const bigUrl = `${base}/w/${encodeURIComponent(bigId)}`;
+	await page.goto(bigUrl);
+	await has("aside li", "긴 타임라인 1");
+	const longTimeline = await scrollOverHeader("aside ol");
+	check(
+		"a long timeline does not make the page scroll",
+		staysInPlace(longTimeline),
+		JSON.stringify(longTimeline),
+	);
+	await page.goto(bigUrl);
+	await (await page.waitForSelector('button[aria-label="\\"행 2\\" 열기"]')).click();
+	await has("aside button", "본문 편집");
+	await clickText("aside button", "본문 편집");
+	await page.waitForSelector("aside fieldset");
+	const longPanel = await scrollOverHeader("aside section");
+	check(
+		"a long body in the editor of the row panel does not make the page scroll",
+		staysInPlace(longPanel),
+		JSON.stringify(longPanel),
+	);
+	await page.goto(`${bigUrl}/r/s1/r2`);
+	await has("main button", "본문 편집");
+	// Without the timeline, so that only the row page can make the page scroll.
+	await clickText("header button", "타임라인");
+	await page.waitForFunction(() => document.querySelector("aside") === null, { timeout: 6000 });
+	await clickText("main button", "본문 편집");
+	await page.waitForSelector("main fieldset");
+	const longRowPage = await scrollOverHeader("main article");
+	check(
+		"a long body in the editor of the row page does not make the page scroll",
+		staysInPlace(longRowPage),
+		JSON.stringify(longRowPage),
+	);
+
 	// The trash: an agent deletes over MCP with a reason, and the person restores, deletes forever,
 	// and deletes a folder. The agent also restores a revision and exports.
 	const makeWorkbook = async (title, folder) =>
