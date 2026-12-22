@@ -115,7 +115,7 @@ When the server requires a token, send it as the header `Authorization: Bearer <
 
 Then ask your agent something like: "Create a duo-seen workbook that compares the five largest EV battery makers, with a row per company."
 
-To point your agent at a workbook that exists, click **Copy for agent** at the top of the workbook or in its menu in the tree. It copies a short code such as `duo-seen:k3f9x2m7qa`. Paste it into your message and write what you want, for example: "duo-seen:k3f9x2m7qa Add a column for the head office."
+To point your agent at a workbook that exists, click **Copy workbook code** at the top of the workbook or in its menu in the tree. It copies a short code such as `duo-seen:k3f9x2m7qa`. Paste it into your message and write what you want, for example: "duo-seen:k3f9x2m7qa Add a column for the head office."
 
 ## Your data
 
