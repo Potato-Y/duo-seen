@@ -1,6 +1,7 @@
 import type { Sheet } from "@duo-seen/core";
 import {
 	ArrowLeft,
+	Copy,
 	Download,
 	FileArchive,
 	FileCode,
@@ -10,6 +11,7 @@ import {
 	PanelLeft,
 } from "lucide-react";
 import { csvUrl, htmlUrl, xlsxUrl } from "../../shared/api.ts";
+import { copyReference } from "../../shared/copy-reference.ts";
 import { LOCALE, m } from "../../shared/messages.ts";
 import { Link } from "../../shared/navigation.tsx";
 import { BUTTON_GHOST, FOCUS } from "../../shared/ui/classes.ts";
@@ -93,6 +95,15 @@ export function WorkbookHeader({
 				{m.connection[connection]}
 			</span>
 			<div className="ml-auto flex items-center gap-1">
+				<button
+					type="button"
+					className={BUTTON_GHOST}
+					title={m.copyForAgentHint}
+					onClick={() => void copyReference(workbook.id)}
+				>
+					<Copy size={14} />
+					{m.copyForAgent}
+				</button>
 				<Menu
 					align="end"
 					entries={exports}

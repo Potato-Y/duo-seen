@@ -9,6 +9,7 @@ import {
 } from "@duo-seen/core";
 import {
 	ChevronRight,
+	Copy,
 	Ellipsis,
 	FilePlus,
 	FileSpreadsheet,
@@ -31,6 +32,7 @@ import {
 	postChanges,
 	type WorkbookSummary,
 } from "../../shared/api.ts";
+import { copyReference } from "../../shared/copy-reference.ts";
 import { m } from "../../shared/messages.ts";
 import { Link, navigate, workbookPath } from "../../shared/navigation.tsx";
 import { showToast } from "../../shared/toast.ts";
@@ -448,6 +450,12 @@ export function LibraryTree({
 										icon: <FolderInput size={14} />,
 										onSelect: () =>
 											setDialog({ kind: "move", item: { kind: "workbook", workbook } }),
+									},
+									{
+										kind: "item",
+										label: m.copyForAgent,
+										icon: <Copy size={14} />,
+										onSelect: () => void copyReference(workbook.id),
 									},
 									{
 										kind: "item",
