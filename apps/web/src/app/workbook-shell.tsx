@@ -1,10 +1,11 @@
 import type { WorkbookId } from "@duo-seen/core";
+import { Menu } from "lucide-react";
 import { useState } from "react";
 import { LibraryTree } from "../features/library/index.ts";
-import { SettingsLink } from "../features/settings/index.ts";
+import { AppMenu } from "../features/settings/index.ts";
 import { APP_NAME, m } from "../shared/messages.ts";
 import { Link } from "../shared/navigation.tsx";
-import { FOCUS } from "../shared/ui/classes.ts";
+import { BUTTON_GHOST, FOCUS } from "../shared/ui/classes.ts";
 import { Drawer } from "../shared/ui/drawer.tsx";
 import { useMediaQuery } from "../shared/use-media-query.ts";
 import { useStoredState } from "../shared/use-stored-state.ts";
@@ -31,21 +32,33 @@ export function WorkbookShell({ id, row }: { id: WorkbookId; row: RowRoute | nul
 		setShownId(id);
 		setDrawerOpen(false);
 	}
-	const tree = (
-		<LibraryTree
-			currentId={id}
-			heading={
-				<>
-					<Link
-						href="/"
-						className={`truncate rounded-md px-1.5 py-1 text-sm font-semibold text-neutral-900 hover:bg-neutral-100 ${FOCUS}`}
-					>
-						{APP_NAME}
-					</Link>
-					<SettingsLink />
-				</>
-			}
-		/>
+	const library = (
+		<>
+			<div className="min-h-0 flex-1 overflow-y-auto p-2">
+				<LibraryTree
+					currentId={id}
+					heading={
+						<Link
+							href="/"
+							className={`truncate rounded-md px-1.5 py-1 text-sm font-semibold text-neutral-900 hover:bg-neutral-100 ${FOCUS}`}
+						>
+							{APP_NAME}
+						</Link>
+					}
+				/>
+			</div>
+			<div className="shrink-0 border-t border-neutral-200 p-2">
+				<AppMenu
+					align="start"
+					trigger={
+						<button type="button" className={`${BUTTON_GHOST} w-full`}>
+							<Menu size={14} aria-hidden />
+							{m.menu}
+						</button>
+					}
+				/>
+			</div>
+		</>
 	);
 
 	return (
@@ -53,9 +66,9 @@ export function WorkbookShell({ id, row }: { id: WorkbookId; row: RowRoute | nul
 			{wide && columnOpen && (
 				<nav
 					aria-label={m.workbooks}
-					className="w-60 shrink-0 overflow-y-auto border-r border-neutral-200 bg-neutral-50 p-2"
+					className="flex w-60 shrink-0 flex-col border-r border-neutral-200 bg-neutral-50"
 				>
-					{tree}
+					{library}
 				</nav>
 			)}
 			<div className="flex min-w-0 flex-1 flex-col">
@@ -69,8 +82,8 @@ export function WorkbookShell({ id, row }: { id: WorkbookId; row: RowRoute | nul
 			</div>
 			{!wide && (
 				<Drawer side="left" open={drawerOpen} onOpenChange={setDrawerOpen} title={m.workbooks}>
-					<nav aria-label={m.workbooks} className="h-full overflow-y-auto p-2">
-						{tree}
+					<nav aria-label={m.workbooks} className="flex h-full flex-col">
+						{library}
 					</nav>
 				</Drawer>
 			)}

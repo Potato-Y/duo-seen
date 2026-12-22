@@ -585,7 +585,8 @@ export function LibraryTree({
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: a drop target only. The menu's "move to" is the keyboard way.
 		<div
-			className={`relative flex min-h-full flex-col gap-1 rounded-md ${over === ROOT_FOLDER ? ROOT_DROP_MARK : ""}`}
+			// The padding is room for a drop at the top level when folders fill the tree.
+			className={`relative flex min-h-full flex-col gap-1 rounded-md pb-7 ${over === ROOT_FOLDER ? ROOT_DROP_MARK : ""}`}
 			{...dropInto(ROOT_FOLDER)}
 			onDragLeave={(event) => {
 				const to = event.relatedTarget;
@@ -628,14 +629,6 @@ export function LibraryTree({
 					{renderNodes(shown, 0)}
 				</ul>
 			)}
-			<Link
-				href="/trash"
-				// Chrome ends a drag over a link without a drop, so during a drag the tree under it takes the drop.
-				className={`mt-auto flex items-center gap-1.5 rounded-md px-1 py-1 text-sm text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 ${dragging === null ? "" : "pointer-events-none"} ${FOCUS}`}
-			>
-				<Trash2 size={14} className="shrink-0" aria-hidden />
-				{m.trash}
-			</Link>
 
 			<MoveDialog
 				open={moving !== null}

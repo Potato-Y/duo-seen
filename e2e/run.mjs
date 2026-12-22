@@ -248,10 +248,26 @@ try {
 			page.waitForNavigation({ timeout: 6000 }).catch(() => null),
 			page.select("main select", value),
 		]);
-	await page.click('main a[href="/settings"][aria-label="설정"]');
+	const MENU_TRASH = '[role=menu] a[href="/trash"]';
+	const MENU_SETTINGS = '[role=menu] a[href="/settings"]';
+	const openAppMenu = async (button) => {
+		await (await page.waitForSelector(button, { timeout: 6000 })).click();
+		await page.waitForSelector("[role=menu]", { timeout: 6000 });
+		return page.$$eval("[role=menu] a", (links) => links.map((a) => a.textContent).join(","));
+	};
+	const HOME_MENU = 'main button[aria-label="메뉴"]';
+	const SIDEBAR_MENU = "nav > div:last-child > button";
+	const homeMenu = await openAppMenu(HOME_MENU);
+	check(
+		"the menu of the home page has the trash and the settings, and the page has no other link to them",
+		homeMenu === "휴지통,설정" &&
+			(await page.$('main a[href="/trash"], main a[href="/settings"]')) === null,
+		homeMenu,
+	);
+	await page.click(MENU_SETTINGS);
 	const koSettings = await settingsView();
 	check(
-		"the settings link on the home page opens the settings page in Korean",
+		"the menu of the home page opens the settings page in Korean",
 		new URL(page.url()).pathname === "/settings" &&
 			koSettings.heading === "설정" &&
 			koSettings.shown === "한국어",
@@ -293,17 +309,17 @@ try {
 		enDrafts,
 	);
 	await page.goto(`${base}/w/${encodeURIComponent(id)}`);
-	const sidebarSettings = await page
-		.waitForSelector('nav a[href="/settings"]', { timeout: 6000 })
-		.catch(() => null);
-	const sidebarLabel = await sidebarSettings?.evaluate((link) => link.getAttribute("aria-label"));
+	const sidebarMenu = await openAppMenu(SIDEBAR_MENU);
+	const menuBoxes = await page.evaluate((button) => {
+		const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+		return { menuBottom: box("[role=menu]").bottom, buttonTop: box(button).top };
+	}, SIDEBAR_MENU);
 	check(
-		"the workbook page has the settings link in its sidebar",
-		sidebarLabel === "Settings",
-		String(sidebarLabel),
+		"the menu below the sidebar has the trash and the settings, and opens above its button",
+		sidebarMenu === "Trash,Settings" && menuBoxes.menuBottom <= menuBoxes.buttonTop,
+		JSON.stringify([sidebarMenu, menuBoxes]),
 	);
-	if (sidebarSettings === null) await page.goto(`${base}/settings`);
-	else await sidebarSettings.click();
+	await page.click(MENU_SETTINGS);
 	await page.waitForSelector("main select", { timeout: 6000 });
 	await chooseLanguage("ko");
 	const backToKo = await settingsView();
@@ -1190,7 +1206,7 @@ try {
 					fire(target, "dragover");
 					await pause();
 				}
-				const root = document.querySelector("nav > div");
+				const root = document.querySelector("nav > div > div");
 				const rootRing = getComputedStyle(root, "::after").boxShadow;
 				if (!h) fire(target, "drop");
 				fire(link, "dragend");
@@ -1218,7 +1234,7 @@ try {
 			name,
 		);
 	const topLevel = () =>
-		page.$eval("nav > div", (root) => {
+		page.$eval("nav > div > div", (root) => {
 			const box = root.getBoundingClientRect();
 			return { x: box.x + box.width / 2, y: box.bottom - 10 };
 		});
@@ -2023,9 +2039,12 @@ try {
 		);
 	const inTrash = () => fetch(`${base}/api/trash`).then((r) => r.json());
 
-	check("the sidebar links to the trash", (await page.$('nav a[href="/trash"]')) !== null);
-	await page.click('nav a[href="/trash"]');
-	check("the trash page opens, empty", await has("main", "휴지통이 비어 있습니다"));
+	await openAppMenu(SIDEBAR_MENU);
+	await page.click(MENU_TRASH);
+	check(
+		"the menu below the sidebar opens the trash, empty",
+		await has("main", "휴지통이 비어 있습니다"),
+	);
 	await call("edit_library", {
 		actions: [{ action: "delete_workbook", workbook: keptId }],
 		reason: "중복된 조사라서 휴지통으로 이동",
@@ -2074,7 +2093,7 @@ try {
 
 	// The person deletes from the tree of the home page, and the confirmation says where it goes.
 	await page.click('main a[href="/"]');
-	await page.waitForSelector('main a[href="/trash"]');
+	await page.waitForSelector(HOME_MENU);
 	await page.click('main button[aria-label="\\"영구 삭제할 워크북\\" 워크북 옵션"]');
 	await clickMenuItem(/^삭제$/);
 	check(
@@ -2096,7 +2115,8 @@ try {
 			(await inTrash()).some((e) => e.title === "폴더째 삭제" && e.folder === "지울 폴더/안쪽"),
 	);
 
-	await page.click('main a[href="/trash"]');
+	await openAppMenu(HOME_MENU);
+	await page.click(MENU_TRASH);
 	await has("main li", "영구 삭제할 워크북");
 	const agentPurge = await mcp.callTool({
 		name: "edit_library",

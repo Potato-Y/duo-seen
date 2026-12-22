@@ -1,2 +1,2 @@
-export { SettingsLink } from "./settings-link.tsx";
+export { AppMenu } from "./app-menu.tsx";
 export { SettingsPage } from "./settings-page.tsx";

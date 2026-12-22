@@ -121,7 +121,7 @@ try {
 
 	// A folder out of its folder, onto the empty part of the sidebar.
 	const nested = await (await byText("nav button[aria-expanded]", "Archive")).boundingBox();
-	const sidebar = await (await page.$("nav > div")).boundingBox();
+	const sidebar = await (await page.$("nav > div > div")).boundingBox();
 	await page.mouse.move(nested.x + nested.width / 2, nested.y + nested.height / 2);
 	await page.mouse.down();
 	await page.mouse.move(nested.x + nested.width / 2 + 6, nested.y + nested.height / 2 + 6, {
