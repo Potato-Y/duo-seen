@@ -1989,6 +1989,97 @@ try {
 		JSON.stringify(longRowPage),
 	);
 
+	// The info area: the person folds it and changes its height, and both hold after a reload.
+	const makeInfo = async (title, lines) =>
+		/workbook (\S+)/.exec(
+			await call("create_workbook", {
+				title,
+				info: Array.from({ length: lines }, (_, n) => `메모 ${n + 1}`).join("\n\n"),
+				reason: "정보 영역 확인용 workbook 생성",
+			}),
+		)?.[1];
+	const longInfoUrl = `${base}/w/${encodeURIComponent(await makeInfo("긴 정보", 60))}`;
+	const shortInfoUrl = `${base}/w/${encodeURIComponent(await makeInfo("짧은 정보", 5))}`;
+	const INFO = 'main section[aria-label="정보"]';
+	const INFO_GRIP = `${INFO} [role=separator]`;
+	const infoView = async () => {
+		await page.waitForSelector(`${INFO} button[aria-expanded]`, { timeout: 6000 });
+		await page.waitForSelector(".rdg", { timeout: 6000 });
+		return page.evaluate((selector) => {
+			const info = document.querySelector(selector);
+			return {
+				open: info.querySelector("button[aria-expanded]").getAttribute("aria-expanded") === "true",
+				text: info.textContent.includes("메모 1"),
+				height: Math.round(info.getBoundingClientRect().height),
+				gridTop: Math.round(document.querySelector(".rdg").getBoundingClientRect().top),
+			};
+		}, INFO);
+	};
+	const dragGrip = async (distance) => {
+		const box = await (await page.$(INFO_GRIP)).boundingBox();
+		const x = box.x + box.width / 2;
+		const y = box.y + box.height / 2;
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x, y + distance, { steps: 8 });
+		await page.mouse.up();
+		await sleep(200);
+		return infoView();
+	};
+	await page.goto(longInfoUrl);
+	const infoOpen = await infoView();
+	await clickText(`${INFO} button`, "정보");
+	const infoFolded = await infoView();
+	check(
+		"folding the info area hides its text and gives the space to the grid",
+		infoOpen.open &&
+			infoOpen.text &&
+			!infoFolded.open &&
+			!infoFolded.text &&
+			infoFolded.height < 50 &&
+			infoOpen.gridTop - infoFolded.gridTop === infoOpen.height - infoFolded.height,
+		JSON.stringify([infoOpen, infoFolded]),
+	);
+	await page.goto(shortInfoUrl);
+	const shortInfo = await infoView();
+	await page.goto(longInfoUrl);
+	const infoStillFolded = await infoView();
+	check(
+		"the fold holds after a reload and leaves the other workbooks open",
+		shortInfo.open && !infoStillFolded.open,
+		JSON.stringify([shortInfo, infoStillFolded]),
+	);
+	await clickText(`${INFO} button`, "정보");
+	const infoSmaller = await dragGrip(-120);
+	const infoLarger = await dragGrip(200);
+	check(
+		"dragging the bottom edge of the info area changes its height",
+		infoSmaller.height === infoOpen.height - 120 && infoLarger.height === infoOpen.height + 80,
+		JSON.stringify([infoOpen, infoSmaller, infoLarger]),
+	);
+	await page.focus(INFO_GRIP);
+	await page.keyboard.press("ArrowUp");
+	await page.reload();
+	const infoKept = await infoView();
+	check(
+		"an arrow key changes the height of the info area, and the height holds after a reload",
+		infoKept.open && infoKept.height === infoLarger.height - 16,
+		JSON.stringify([infoLarger, infoKept]),
+	);
+	const infoHighest = await dragGrip(400);
+	check(
+		"the info area cannot push the grid off the page",
+		infoHighest.height > infoKept.height && infoHighest.gridTop < 800,
+		JSON.stringify(infoHighest),
+	);
+	await page.goto(shortInfoUrl);
+	const shortDragged = await dragGrip(300);
+	check(
+		"a short info text leaves no empty space when its edge is dragged down",
+		shortDragged.height === shortInfo.height,
+		JSON.stringify([shortInfo, shortDragged]),
+	);
+
 	// The trash: an agent deletes over MCP with a reason, and the person restores, deletes forever,
 	// and deletes a folder. The agent also restores a revision and exports.
 	const makeWorkbook = async (title, folder) =>
