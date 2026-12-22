@@ -82,7 +82,7 @@ export function Timeline() {
 			<h2 className="flex h-11 shrink-0 items-center border-b border-neutral-200 px-4 font-semibold text-neutral-900">
 				{m.timeline}
 			</h2>
-			<div className="flex-1 overflow-y-auto px-2 py-2">
+			<div className="relative flex-1 overflow-y-auto px-2 py-2">
 				{entries.length === 0 && !loading && <p className="px-2 text-neutral-400">{m.noChanges}</p>}
 				<ol className="flex flex-col gap-1">
 					{entries.map((change, index) => (

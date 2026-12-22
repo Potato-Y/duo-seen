@@ -16,7 +16,7 @@ export function RowPage({ sheetId, rowId }: RowPageProps) {
 	const row = sheet === undefined ? undefined : findRow(sheet, rowId);
 
 	return (
-		<div className="min-h-0 flex-1 overflow-y-auto">
+		<div className="relative min-h-0 flex-1 overflow-y-auto">
 			<article className="mx-auto flex max-w-[860px] flex-col gap-4 px-6 py-6">
 				<Link
 					href={workbookPath(workbook.id)}

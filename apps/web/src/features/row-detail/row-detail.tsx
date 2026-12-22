@@ -83,7 +83,7 @@ export function RowDetail({ sheetId, rowId, onBack }: RowDetailProps) {
 	return (
 		<div className="flex h-full flex-col">
 			{header(label, true)}
-			<div className="flex-1 overflow-y-auto p-4">
+			<div className="relative flex-1 overflow-y-auto p-4">
 				<RowFields sheet={sheet} row={row} />
 				<hr className="my-4 border-neutral-200" />
 				<BodySection sheetId={sheetId} rowId={rowId} body={sheet.bodies[rowId]} />
