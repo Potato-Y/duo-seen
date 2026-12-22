@@ -1,7 +1,11 @@
-// Tailwind class lists shared by many components. Light theme only.
+// Tailwind class lists shared by many components.
 
 export const FOCUS =
-	"outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1";
+	"outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 focus-visible:ring-offset-white";
+
+export const DIM_DIALOG = "bg-[color:light-dark(rgb(0_0_0/20%),rgb(0_0_0/50%))]";
+
+export const DIM_DRAWER = "bg-[color:light-dark(rgb(0_0_0/15%),rgb(0_0_0/50%))]";
 
 export const BUTTON = `inline-flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-3 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 ${FOCUS}`;
 

@@ -1,5 +1,6 @@
 import { Dialog } from "radix-ui";
 import type { ReactNode } from "react";
+import { DIM_DIALOG } from "./classes.ts";
 
 type ModalProps = {
 	open: boolean;
@@ -13,7 +14,7 @@ export function Modal({ open, onOpenChange, title, description, children }: Moda
 	return (
 		<Dialog.Root open={open} onOpenChange={onOpenChange}>
 			<Dialog.Portal>
-				<Dialog.Overlay className="fixed inset-0 z-50 bg-neutral-900/20" />
+				<Dialog.Overlay className={`fixed inset-0 z-50 ${DIM_DIALOG}`} />
 				<Dialog.Content className="fixed top-[20vh] left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border border-neutral-200 bg-white p-5 shadow-xl outline-none">
 					<Dialog.Title className="text-base font-semibold text-neutral-900">{title}</Dialog.Title>
 					{description === undefined ? (

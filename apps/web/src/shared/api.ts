@@ -218,29 +218,53 @@ export type ChangeStreamHandlers = {
 	onLibrary?(): void;
 };
 
+function openWhileShown(open: () => EventSource): () => void {
+	// Chrome keeps the connection of a cached page open and opens at most six to one server, so
+	// a few cached pages would hold every connection and stall the next page load.
+	let source = open();
+	const hide = () => source.close();
+	const show = (event: PageTransitionEvent) => {
+		if (event.persisted) source = open();
+	};
+	addEventListener("pagehide", hide);
+	addEventListener("pageshow", show);
+	return () => {
+		removeEventListener("pagehide", hide);
+		removeEventListener("pageshow", show);
+		source.close();
+	};
+}
+
 /** Opens the event stream of one workbook. Returns a function that closes it. */
 export function openChangeStream(
 	id: WorkbookId,
 	since: number,
 	handlers: ChangeStreamHandlers,
 ): () => void {
-	const source = new EventSource(`${workbookPath(id)}/events?since=${since}`);
-	source.addEventListener("open", () => handlers.onOpen());
-	source.addEventListener("error", () => handlers.onError());
-	source.addEventListener("change", (event) => {
-		let data: unknown;
-		try {
-			data = JSON.parse(event.data);
-		} catch {
-			handlers.onError();
-			return;
-		}
-		const change = ChangeSchema.safeParse(data);
-		if (change.success) handlers.onChange(change.data);
-		else handlers.onError();
+	let last = since;
+	return openWhileShown(() => {
+		const source = new EventSource(`${workbookPath(id)}/events?since=${last}`);
+		source.addEventListener("open", () => handlers.onOpen());
+		source.addEventListener("error", () => handlers.onError());
+		source.addEventListener("change", (event) => {
+			let data: unknown;
+			try {
+				data = JSON.parse(event.data);
+			} catch {
+				handlers.onError();
+				return;
+			}
+			const change = ChangeSchema.safeParse(data);
+			if (!change.success) {
+				handlers.onError();
+				return;
+			}
+			last = Math.max(last, change.data.rev);
+			handlers.onChange(change.data);
+		});
+		source.addEventListener("library", () => handlers.onLibrary?.());
+		return source;
 	});
-	source.addEventListener("library", () => handlers.onLibrary?.());
-	return () => source.close();
 }
 
 /**
@@ -248,8 +272,10 @@ export function openChangeStream(
  * the browser reconnects, so the caller can load what it missed. Returns a function that closes it.
  */
 export function openLibraryStream(handlers: { onOpen(): void; onLibrary(): void }): () => void {
-	const source = new EventSource("/api/events");
-	source.addEventListener("open", () => handlers.onOpen());
-	source.addEventListener("library", () => handlers.onLibrary());
-	return () => source.close();
+	return openWhileShown(() => {
+		const source = new EventSource("/api/events");
+		source.addEventListener("open", () => handlers.onOpen());
+		source.addEventListener("library", () => handlers.onLibrary());
+		return source;
+	});
 }

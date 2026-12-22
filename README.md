@@ -21,6 +21,7 @@ It runs on your own PC and stores each workbook as plain files, so you can read 
 - You drag across cells to select them, then copy and paste as in a spreadsheet: into another sheet, or to and from Excel. The corner of the table selects every cell.
 - A workbook exports to XLSX or CSV, and to HTML with the row bodies: one file, or a zip of small pages that an AI agent can read one at a time.
 - The page comes in English and Korean. It starts in the language of your browser, and you can change the language on the **Settings** page.
+- The page has a light and a dark theme. It follows the theme of your system, and you can choose **Light** or **Dark** on the **Settings** page.
 
 ## Use it on your PC
 

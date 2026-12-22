@@ -35,7 +35,7 @@ Tests run with Vitest. `npm test` runs every package.
 
 ## Web tests
 
-- Test the pure parts with Vitest: the store that applies changes, the cell formatters, the timeline summaries in both languages, the library tree and its search, the name of a new sheet in `sheet-name.ts`, the edits of the body editor in `body-draft.ts`, the grid selection in `selection.ts`, the checked items of the library and the trash in `features/library/selection.ts`, the clipboard text in `clipboard.ts`, the choice of language in `language.ts`, and the routes in `router.ts`.
+- Test the pure parts with Vitest: the store that applies changes, the cell formatters, the timeline summaries in both languages, the library tree and its search, the name of a new sheet in `sheet-name.ts`, the edits of the body editor in `body-draft.ts`, the grid selection in `selection.ts`, the checked items of the library and the trash in `features/library/selection.ts`, the clipboard text in `clipboard.ts`, the choice of language in `language.ts`, the choice of theme in `theme.ts`, and the routes in `router.ts`.
 - Check a UI change in a real browser before you call it done: `npm run build`, then `npm run e2e`. `workflow.md` describes the check.
 - A class on an element does not prove that a person sees it. The grid's styles are in a cascade layer that comes after Tailwind's, so a utility class loses to a property that the grid sets. Check the computed style, or look at a screenshot.
 

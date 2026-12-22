@@ -1,6 +1,6 @@
 import { AlertDialog } from "radix-ui";
 import { m } from "../messages.ts";
-import { BUTTON, BUTTON_DANGER, BUTTON_PRIMARY } from "./classes.ts";
+import { BUTTON, BUTTON_DANGER, BUTTON_PRIMARY, DIM_DIALOG } from "./classes.ts";
 
 type ConfirmDialogProps = {
 	open: boolean;
@@ -25,7 +25,7 @@ export function ConfirmDialog({
 	return (
 		<AlertDialog.Root open={open} onOpenChange={onOpenChange}>
 			<AlertDialog.Portal>
-				<AlertDialog.Overlay className="fixed inset-0 z-50 bg-neutral-900/20" />
+				<AlertDialog.Overlay className={`fixed inset-0 z-50 ${DIM_DIALOG}`} />
 				<AlertDialog.Content className="fixed top-[20vh] left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border border-neutral-200 bg-white p-5 shadow-xl outline-none">
 					<AlertDialog.Title className="text-base font-semibold text-neutral-900">
 						{title}
